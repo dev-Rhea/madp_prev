@@ -1,0 +1,104 @@
+package com.madp.common.web.error;
+
+import com.madp.common.web.response.ApiResponse;
+import com.madp.common.web.response.ErrorBody;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 모든 예외를 {@link ApiResponse} 포맷으로 변환한다.
+ *
+ * <p>모듈마다 예외 처리를 따로 구현하면 응답 포맷이 갈라진다. 변환 지점을 여기 하나로 묶는다.
+ *
+ * <p><b>내부 정보를 응답에 담지 않는다.</b> 스택 트레이스·SQL·테이블명은 로그로만 나간다.
+ * 예상치 못한 예외는 전부 ERR_SYS_002로 뭉뚱그리고, 원인은 traceId로 로그에서 찾는다.
+ *
+ * <p><b>로그 레벨을 등급으로 나눈다.</b> 4xx 비즈니스 예외는 정상 흐름의 일부라 WARN,
+ * 5xx만 ERROR로 남긴다. 사용자가 잘못 입력할 때마다 ERROR가 쌓이면 진짜 장애가 묻힌다.
+ */
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException e) {
+        ErrorCode code = e.errorCode();
+        logByStatus(code.httpStatus(), e, "business exception: {}", code.code());
+
+        ErrorBody body = new ErrorBody(code.code(), e.getMessage(), e.field(), e.detail());
+        return ResponseEntity.status(code.httpStatus()).body(ApiResponse.error(body));
+    }
+
+    /** Bean Validation 실패 — 형식 오류이므로 400. */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<Void>> handleValidation(MethodArgumentNotValidException e) {
+        Map<String, Object> fieldErrors = new LinkedHashMap<>();
+        e.getBindingResult().getFieldErrors().forEach(error ->
+                fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+
+        String firstField = fieldErrors.keySet().stream().findFirst().orElse(null);
+        log.warn("validation failed: {}", fieldErrors);
+
+        return build(ErrorCode.ERR_SYS_001, firstField, Map.of("fields", fieldErrors));
+    }
+
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ApiResponse<Void>> handleMalformedRequest(Exception e) {
+        log.warn("malformed request: {}", e.getMessage());
+        return build(ErrorCode.ERR_SYS_001, null, null);
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotFound(NoResourceFoundException e) {
+        log.warn("no resource: {}", e.getResourcePath());
+        return build(ErrorCode.ERR_SYS_007, null, null);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException e) {
+        log.warn("method not supported: {}", e.getMethod());
+        return build(ErrorCode.ERR_SYS_008, null, null);
+    }
+
+    /**
+     * 마지막 그물. 여기까지 온 예외는 우리가 예상하지 못한 것이므로 상세를 노출하지 않는다.
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception e) {
+        log.error("unhandled exception", e);
+        return build(ErrorCode.ERR_SYS_002, null, null);
+    }
+
+    private ResponseEntity<ApiResponse<Void>> build(
+            ErrorCode code, String field, Map<String, Object> detail) {
+
+        ErrorBody body = new ErrorBody(code.code(), code.defaultMessage(), field, detail);
+        return ResponseEntity.status(code.httpStatus()).body(ApiResponse.error(body));
+    }
+
+    private void logByStatus(HttpStatus status, Exception e, String format, Object arg) {
+        if (status.is5xxServerError()) {
+            log.error(format, arg, e);
+        } else {
+            log.warn(format + " - {}", arg, e.getMessage());
+        }
+    }
+}
