@@ -1,0 +1,33 @@
+# 절대 커밋 금지
+*.pem
+*.key
+application-local.yml
+.env
+
+# 빌드 산출물
+build/
+out/
+bin/
+.gradle/
+
+# Querydsl 생성 클래스
+**/generated/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 로그
+logs/
+*.log

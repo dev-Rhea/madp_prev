@@ -1,0 +1,28 @@
+# <type>(<scope>): <subject>            # 50 chars max
+#
+# <body>                                # Why, not what. Wrap at 72.
+#
+# <footer>                              # Closes #issue / Refs ADR-xxxx
+#
+# --- type ---------------------------------------------------------
+# feat     new feature
+# fix      bug fix
+# perf     performance (behavior unchanged)
+# refactor structure (behavior unchanged, not perf)
+# test     tests only
+# docs     documentation
+# build    gradle, dependencies, Dockerfile
+# ci       GitHub Actions
+# chore    misc
+# revert   revert a previous commit
+#
+# --- scope --------------------------------------------------------
+# common-api common-web common-jpa common-event
+# master demand production scm batch app
+# deps docker ci docs
+#
+# --- rules --------------------------------------------------------
+# - imperative mood: "add" not "added"
+# - lowercase subject, no trailing period
+# - include measured numbers for perf commits
+# - BREAKING CHANGE: in footer if contract compatibility breaks
