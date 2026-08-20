@@ -1,5 +1,6 @@
 package com.madp.domain.master.application;
 
+import com.madp.common.event.BomChangedEvent;
 import com.madp.common.web.error.BusinessException;
 import com.madp.common.web.error.ErrorCode;
 import com.madp.domain.master.api.dto.BomComponentRequest;
@@ -12,9 +13,12 @@ import com.madp.domain.master.domain.service.BomCycleException;
 import com.madp.domain.master.domain.service.BomCycleValidator;
 import com.madp.domain.master.domain.service.BomDepthExceededException;
 import com.madp.domain.master.domain.service.BomEdgeProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -44,13 +48,19 @@ public class BomService {
     private final BomRepository bomRepository;
     private final ItemRepository itemRepository;
     private final BomCycleValidator cycleValidator;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     public BomService(BomRepository bomRepository,
                       ItemRepository itemRepository,
-                      BomCycleValidator cycleValidator) {
+                      BomCycleValidator cycleValidator,
+                      ApplicationEventPublisher eventPublisher,
+                      Clock clock) {
         this.bomRepository = bomRepository;
         this.itemRepository = itemRepository;
         this.cycleValidator = cycleValidator;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
     }
 
     /**
@@ -73,9 +83,10 @@ public class BomService {
         rejectRawMaterialParent(parent);
 
         BomEdgeProvider edges = bomRepository::findChildItemIds;
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(clock);
 
         List<Bom> toSave = new ArrayList<>(components.size());
+        List<Long> childItemIds = new ArrayList<>(components.size());
         for (BomComponentRequest component : components) {
             requireItem(component.childItemId());
             rejectAlreadyRegistered(parentItemId, component.childItemId());
@@ -89,8 +100,16 @@ public class BomService {
                     component.scrapRate(),
                     component.seq(),
                     today));
+            childItemIds.add(component.childItemId());
         }
-        return bomRepository.saveAll(toSave).size();
+        int saved = bomRepository.saveAll(toSave).size();
+
+        // Low-Level Code가 낡았다는 신호. 받는 쪽은 is_dirty만 세우고 계산은 배치가 한다 —
+        // 등록 한 건마다 50만 간선을 다시 훑으면 이 API가 감당하지 못한다.
+        eventPublisher.publishEvent(
+                BomChangedEvent.registered(parentItemId, childItemIds, Instant.now(clock)));
+
+        return saved;
     }
 
     /**
