@@ -20,12 +20,17 @@ import java.util.Objects;
  *   orderReleaseDate = requireDate − leadTime   (WO는 가동일, PO는 달력일)
  * </pre>
  *
+ * @param itemType         FERT / HALB / ROH. 목록 필터가 쓴다 — 스키마 간 조인을 할 수
+ *                         없으므로 계산 시점 값을 함께 남긴다
+ * @param lotSize          적용된 Lot Sizing 파라미터. 품목 마스터가 나중에 바뀌어도
+ *                         이 회차의 근거는 남아야 한다
  * @param orderReleaseDate 발주 착수일. skip된 품목은 null
  * @param exceptions       이 줄에 붙은 MRP 예외 메시지 (900번대)
  */
 public record MrpLine(
         long itemId,
         String itemCode,
+        String itemType,
         int lowLevelCode,
         LocalDate requireDate,
         BigDecimal grossRequirement,
@@ -35,6 +40,7 @@ public record MrpLine(
         BigDecimal safetyStock,
         BigDecimal netRequirement,
         LotSizingPolicy lotSizingPolicy,
+        BigDecimal lotSize,
         BigDecimal plannedOrderQty,
         LocalDate orderReleaseDate,
         OrderType orderType,

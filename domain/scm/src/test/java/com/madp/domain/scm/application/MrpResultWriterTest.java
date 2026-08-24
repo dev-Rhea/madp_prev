@@ -72,9 +72,9 @@ class MrpResultWriterTest {
     private static MrpLine line(long itemId, String code, int llc, LocalDate requireDate,
                                 String gross, String net, String orderQty,
                                 LocalDate release, List<MrpExceptionCode> codes) {
-        return new MrpLine(itemId, code, llc, requireDate,
+        return new MrpLine(itemId, code, "ROH", llc, requireDate,
                 bd(gross), bd(gross), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                bd(net), LotSizingPolicy.L4L, bd(orderQty),
+                bd(net), LotSizingPolicy.L4L, null, bd(orderQty),
                 release, release == null ? null : OrderType.WO, 5, codes);
     }
 
@@ -110,9 +110,9 @@ class MrpResultWriterTest {
         @Test
         @DisplayName("skip된 줄도 남긴다 — 계산 못 한 것과 필요 없는 것은 다르다")
         void keepsSkippedLines() {
-            MrpLine skipped = new MrpLine(FG_A, null, 0, SEP_15,
+            MrpLine skipped = new MrpLine(FG_A, null, null, 0, SEP_15,
                     bd("100"), bd("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                    bd("100"), null, BigDecimal.ZERO, null, null, null,
+                    bd("100"), null, null, BigDecimal.ZERO, null, null, null,
                     List.of(MrpExceptionCode.ERR_SC_904));
 
             writer.write(MRP_PLAN_ID, new MrpCalculation(List.of(skipped), List.of(), 0), TODAY);
@@ -127,9 +127,9 @@ class MrpResultWriterTest {
         @Test
         @DisplayName("계산 정밀도(6)를 저장 정밀도(3)로 줄인다")
         void reducesScale() {
-            MrpLine precise = new MrpLine(FG_A, "FG-A", 0, SEP_15,
+            MrpLine precise = new MrpLine(FG_A, "FG-A", "FERT", 0, SEP_15,
                     bd("100.1234565"), bd("100.1234565"), BigDecimal.ZERO, BigDecimal.ZERO,
-                    BigDecimal.ZERO, bd("100.1234565"), LotSizingPolicy.L4L, bd("101"),
+                    BigDecimal.ZERO, bd("100.1234565"), LotSizingPolicy.L4L, null, bd("101"),
                     SEP_10, OrderType.WO, 5, List.of());
 
             writer.write(MRP_PLAN_ID, new MrpCalculation(List.of(precise), List.of(), 0), TODAY);
@@ -196,8 +196,8 @@ class MrpResultWriterTest {
         }
 
         @Test
-        @DisplayName("경로가 생산계획에서 시작한다")
-        void pathStartsAtProductionPlan() {
+        @DisplayName("경로는 최상위 품목에서 시작하는 품목 ID 체인이다")
+        void pathIsItemIdChain() {
             writer.write(MRP_PLAN_ID, twoLevelCalculation(), TODAY);
 
             MrpPegging mid = peggings.saved.stream()
@@ -205,10 +205,22 @@ class MrpResultWriterTest {
                     .findFirst()
                     .orElseThrow();
 
-            assertThat(mid.getPath())
-                    .startsWith("PP-" + PLAN_P1)
-                    .contains("ITEM-" + FG_A)
-                    .endsWith("ITEM-" + SA_ENGINE + "@" + SEP_10);
+            assertThat(mid.getPath()).isEqualTo(FG_A + ">" + SA_ENGINE);
+        }
+
+        @Test
+        @DisplayName("생산계획은 경로에 넣지 않는다 — source_id에 이미 있다")
+        void pathExcludesProductionPlan() {
+            writer.write(MRP_PLAN_ID, twoLevelCalculation(), TODAY);
+
+            MrpPegging root = peggings.saved.stream()
+                    .filter(row -> row.getSourceType() == PeggingSourceType.DEMAND)
+                    .findFirst()
+                    .orElseThrow();
+
+            assertThat(root.getPath())
+                    .doesNotContain(String.valueOf(PLAN_P1))
+                    .isEqualTo(String.valueOf(FG_A));
         }
 
         @Test

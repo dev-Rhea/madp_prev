@@ -48,6 +48,9 @@ public class MrpResultWriter {
     /** MEDIUM 판정 기준. ERD의 "오늘 + 7일". */
     private static final int MEDIUM_THRESHOLD_DAYS = 7;
 
+    /** 경로 원소 구분자. 조회 측이 같은 값으로 나눈다. */
+    public static final String PATH_SEPARATOR = ">";
+
     /** 경로 문자열 추적 상한. 손상된 데이터에서 무한히 올라가지 않게 한다. */
     private static final int MAX_PATH_DEPTH = 64;
 
@@ -161,21 +164,27 @@ public class MrpResultWriter {
         int depth = 0;
 
         while (current != null && depth++ < MAX_PATH_DEPTH && visited.add(current)) {
-            chain.add(describe(current));
             if (current.isDemandRoot()) {
                 break;
             }
+            chain.add(describe(current));
             current = upstream.getOrDefault(current, List.of()).stream()
                     .max(Comparator.comparing(PeggingLink::quantity))
                     .map(PeggingLink::source)
                     .orElse(null);
         }
-        return String.join(" > ", chain.reversed());
+        return String.join(PATH_SEPARATOR, chain.reversed());
     }
 
+    /**
+     * 경로 원소는 <b>품목 ID</b>다. 표시용 문자열이 아니다.
+     *
+     * <p>API는 이 경로를 품목 코드 배열로 돌려주는데, 코드를 여기 박아두면 마스터가 바뀔 때
+     * 과거 회차의 경로가 깨진 이름을 담게 된다. 최상위 생산계획은 {@code source_id}에
+     * 이미 있으므로 경로에는 넣지 않는다 — 명세서의 path 예시도 품목만 담는다.
+     */
     private static String describe(PeggingNode node) {
-        String prefix = node.isDemandRoot() ? "PP-" : "ITEM-";
-        return prefix + node.referenceId() + "@" + node.requireDate();
+        return String.valueOf(node.referenceId());
     }
 
     private Map<PeggingNode, List<PeggingLink>> indexByComponent(MrpCalculation calculation) {

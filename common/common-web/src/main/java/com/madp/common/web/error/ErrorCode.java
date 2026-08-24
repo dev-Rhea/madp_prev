@@ -116,6 +116,8 @@ public enum ErrorCode {
     ERR_SC_064(HttpStatus.NOT_FOUND, "MRP 결과를 찾을 수 없습니다"),
     ERR_SC_065(HttpStatus.UNPROCESSABLE_ENTITY, "BOM 정보가 없어 전개할 수 없습니다"),
     ERR_SC_066(HttpStatus.UNPROCESSABLE_ENTITY, "조회 기간이 유효하지 않습니다"),
+    ERR_SC_067(HttpStatus.BAD_REQUEST, "커서 값이 유효하지 않습니다"),
+    ERR_SC_068(HttpStatus.NOT_FOUND, "MRP 실행 회차를 찾을 수 없습니다"),
 
     // ---------- PU — 구매 (9월) ----------
     ERR_PU_001(HttpStatus.NOT_FOUND, "공급업체를 찾을 수 없습니다"),

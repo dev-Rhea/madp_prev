@@ -47,7 +47,11 @@ import java.time.LocalDate;
                         columnList = "mrp_plan_id, item_id, require_date"),
                 @Index(name = "idx_mrp_result_release",
                         columnList = "mrp_plan_id, order_type, order_release_date"),
-                @Index(name = "idx_mrp_result_risk", columnList = "mrp_plan_id, risk_level")
+                @Index(name = "idx_mrp_result_risk", columnList = "mrp_plan_id, risk_level"),
+                // 커서 페이징 전용. lookup 인덱스는 선두가 item_id라 (require_date, id)
+                // 순서 스캔에 쓰이지 않는다
+                @Index(name = "idx_mrp_result_cursor",
+                        columnList = "mrp_plan_id, require_date, mrp_result_id")
         })
 public class MrpResult extends BaseTimeEntity {
 
@@ -61,6 +65,19 @@ public class MrpResult extends BaseTimeEntity {
 
     @Column(name = "item_id", nullable = false)
     private Long itemId;
+
+    /**
+     * 계산 시점의 품목 코드·유형.
+     *
+     * <p><b>스키마 간 조인을 하지 않기로 했으므로 여기 남긴다.</b> 목록 조회는 품목 유형으로
+     * 거르고 커서 페이징을 타는데, 품목 ID 10만 건을 IN 절에 넣는 방식으로는 성립하지 않는다.
+     * 마스터가 나중에 바뀌어도 이 회차가 무엇을 보고 계산했는지가 남는 이점도 있다.
+     */
+    @Column(name = "item_code", length = 50)
+    private String itemCode;
+
+    @Column(name = "item_type", length = 10)
+    private String itemType;
 
     /** 처리 순서. 결과를 읽을 때 전개 깊이를 그대로 재현한다. */
     @Column(name = "low_level_code", nullable = false)
@@ -92,6 +109,10 @@ public class MrpResult extends BaseTimeEntity {
     @Column(name = "lot_sizing_policy", length = 10)
     private LotSizingPolicy lotSizingPolicy;
 
+    /** 적용된 Lot Sizing 파라미터. FOQ 고정 수량·POQ 묶음 기준이 여기 남는다. */
+    @Column(name = "lot_size", precision = 15, scale = 3)
+    private BigDecimal lotSize;
+
     @Column(name = "planned_order_qty", nullable = false, precision = 15, scale = 3)
     private BigDecimal plannedOrderQty;
 
@@ -103,6 +124,10 @@ public class MrpResult extends BaseTimeEntity {
     @Column(name = "order_type", length = 10)
     private OrderType orderType;
 
+    /** 역산에 쓰인 리드타임. 상세 응답이 발주일 계산을 재현할 수 있어야 한다. */
+    @Column(name = "lead_time_days")
+    private Integer leadTimeDays;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "risk_level", nullable = false, length = 10)
     private RiskLevel riskLevel;
@@ -113,6 +138,8 @@ public class MrpResult extends BaseTimeEntity {
     private MrpResult(Long mrpPlanId, MrpLine line, RiskLevel riskLevel, int scale) {
         this.mrpPlanId = mrpPlanId;
         this.itemId = line.itemId();
+        this.itemCode = line.itemCode();
+        this.itemType = line.itemType();
         this.lowLevelCode = line.lowLevelCode();
         this.requireDate = line.requireDate();
         this.grossRequirement = stored(line.grossRequirement(), scale);
@@ -122,9 +149,11 @@ public class MrpResult extends BaseTimeEntity {
         this.safetyStock = stored(line.safetyStock(), scale);
         this.netRequirement = stored(line.netRequirement(), scale);
         this.lotSizingPolicy = line.lotSizingPolicy();
+        this.lotSize = line.lotSize();
         this.plannedOrderQty = stored(line.plannedOrderQty(), scale);
         this.orderReleaseDate = line.orderReleaseDate();
         this.orderType = line.orderType();
+        this.leadTimeDays = line.leadTimeDays();
         this.riskLevel = riskLevel;
     }
 
@@ -177,6 +206,14 @@ public class MrpResult extends BaseTimeEntity {
         return itemId;
     }
 
+    public String getItemCode() {
+        return itemCode;
+    }
+
+    public String getItemType() {
+        return itemType;
+    }
+
     public int getLowLevelCode() {
         return lowLevelCode;
     }
@@ -213,6 +250,10 @@ public class MrpResult extends BaseTimeEntity {
         return lotSizingPolicy;
     }
 
+    public BigDecimal getLotSize() {
+        return lotSize;
+    }
+
     public BigDecimal getPlannedOrderQty() {
         return plannedOrderQty;
     }
@@ -223,6 +264,10 @@ public class MrpResult extends BaseTimeEntity {
 
     public OrderType getOrderType() {
         return orderType;
+    }
+
+    public Integer getLeadTimeDays() {
+        return leadTimeDays;
     }
 
     public RiskLevel getRiskLevel() {

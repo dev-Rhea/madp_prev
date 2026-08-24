@@ -143,7 +143,7 @@ public final class MrpEngine {
             // 품목 기준정보가 없으면 Lot Sizing도 리드타임도 알 수 없다
             exceptions.add(MrpExceptionCode.ERR_SC_904);
             return skippedLine(key, demand, onHand, scheduledReceipt, safetyStock,
-                    net, level, null, exceptions);
+                    net, level, null, null, exceptions);
         }
 
         BigDecimal plannedOrderQty = orderQtyCalculator.plannedOrderQty(net, input.supplyPolicy(item));
@@ -157,9 +157,9 @@ public final class MrpEngine {
         exceptions.addAll(offset.exceptions());
 
         return new MrpLine(
-                key.itemId(), item.itemCode(), level, key.requireDate(),
+                key.itemId(), item.itemCode(), item.itemType(), level, key.requireDate(),
                 demand.gross(), demand.scrapAdjusted(), onHand, scheduledReceipt, safetyStock,
-                net, item.lotSizingPolicy(), plannedOrderQty,
+                net, item.lotSizingPolicy(), item.lotSize(), plannedOrderQty,
                 offset.orderReleaseDate(), orderType, item.leadTimeDays(),
                 List.copyOf(exceptions));
     }
@@ -195,12 +195,12 @@ public final class MrpEngine {
 
     private MrpLine skippedLine(MrpDemand.Key key, MrpDemand demand, BigDecimal onHand,
                                 BigDecimal scheduledReceipt, BigDecimal safetyStock,
-                                BigDecimal net, int level, String itemCode,
+                                BigDecimal net, int level, String itemCode, String itemType,
                                 List<MrpExceptionCode> exceptions) {
         return new MrpLine(
-                key.itemId(), itemCode, level, key.requireDate(),
+                key.itemId(), itemCode, itemType, level, key.requireDate(),
                 demand.gross(), demand.scrapAdjusted(), onHand, scheduledReceipt, safetyStock,
-                net, null, BigDecimal.ZERO, null, null, null, List.copyOf(exceptions));
+                net, null, null, BigDecimal.ZERO, null, null, null, List.copyOf(exceptions));
     }
 
     private static BigDecimal orZero(BigDecimal value) {
