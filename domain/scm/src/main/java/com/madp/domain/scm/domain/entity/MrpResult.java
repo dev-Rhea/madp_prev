@@ -1,0 +1,231 @@
+package com.madp.domain.scm.domain.entity;
+
+import com.madp.common.api.dto.LotSizingPolicy;
+import com.madp.common.jpa.BaseTimeEntity;
+import com.madp.domain.scm.domain.vo.MrpLine;
+import com.madp.domain.scm.domain.vo.OrderType;
+import com.madp.domain.scm.domain.vo.RiskLevel;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.Table;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+/**
+ * MRP 결과 한 행 — 품목 하나의 특정 소요일에 대한 계산 전체.
+ *
+ * <p><b>계산 구성 요소를 전부 컬럼으로 남긴다.</b> 순소요량만 저장하면 MRP가 블랙박스가
+ * 되고, 값이 이상할 때 어디서 틀어졌는지 알 방법이 없다. 검증도 시연도 불가능해진다.
+ * 이 행 하나만 보고 아래 식이 검산되어야 한다.
+ *
+ * <pre>
+ *   net_requirement  = scrap_adjusted − on_hand − scheduled_receipt + safety_stock   (음수는 0)
+ *   planned_order_qty = LotSizing(net) → MOQ → 배수 → 정수 보정
+ *   order_release_date = require_date − lead_time                (WO 가동일 / PO 달력일)
+ * </pre>
+ *
+ * <p><b>{@code risk_level}은 계산 시점에 확정해 저장한다.</b> 조회할 때마다 오늘 날짜로
+ * 다시 판정하면 같은 회차의 결과가 날이 갈수록 바뀐다. 회차 비교가 성립하려면 그 회차를
+ * 돌린 날 기준으로 굳어 있어야 한다.
+ *
+ * <p>skip된 품목({@code ERR_SC_904})도 행으로 남긴다. 빠뜨리면 계획자는 그 품목이
+ * 필요 없었던 것인지 계산이 못 한 것인지 구분하지 못한다.
+ */
+@Entity
+@Table(
+        name = "mrp_result",
+        schema = "scm_db",
+        indexes = {
+                @Index(name = "idx_mrp_result_lookup",
+                        columnList = "mrp_plan_id, item_id, require_date"),
+                @Index(name = "idx_mrp_result_release",
+                        columnList = "mrp_plan_id, order_type, order_release_date"),
+                @Index(name = "idx_mrp_result_risk", columnList = "mrp_plan_id, risk_level")
+        })
+public class MrpResult extends BaseTimeEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "mrp_result_id")
+    private Long id;
+
+    @Column(name = "mrp_plan_id", nullable = false)
+    private Long mrpPlanId;
+
+    @Column(name = "item_id", nullable = false)
+    private Long itemId;
+
+    /** 처리 순서. 결과를 읽을 때 전개 깊이를 그대로 재현한다. */
+    @Column(name = "low_level_code", nullable = false)
+    private int lowLevelCode;
+
+    @Column(name = "require_date", nullable = false)
+    private LocalDate requireDate;
+
+    @Column(name = "gross_requirement", nullable = false, precision = 15, scale = 3)
+    private BigDecimal grossRequirement;
+
+    @Column(name = "scrap_adjusted", nullable = false, precision = 15, scale = 3)
+    private BigDecimal scrapAdjusted;
+
+    @Column(name = "on_hand", nullable = false, precision = 15, scale = 3)
+    private BigDecimal onHand;
+
+    @Column(name = "scheduled_receipt", nullable = false, precision = 15, scale = 3)
+    private BigDecimal scheduledReceipt;
+
+    @Column(name = "safety_stock", nullable = false, precision = 15, scale = 3)
+    private BigDecimal safetyStock;
+
+    @Column(name = "net_requirement", nullable = false, precision = 15, scale = 3)
+    private BigDecimal netRequirement;
+
+    /** 실제로 적용된 정책. 품목 마스터가 나중에 바뀌어도 이 회차의 근거는 남는다. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lot_sizing_policy", length = 10)
+    private LotSizingPolicy lotSizingPolicy;
+
+    @Column(name = "planned_order_qty", nullable = false, precision = 15, scale = 3)
+    private BigDecimal plannedOrderQty;
+
+    /** skip된 품목은 null. 컬럼을 NOT NULL로 잡으면 그런 행을 저장할 수 없다. */
+    @Column(name = "order_release_date")
+    private LocalDate orderReleaseDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "order_type", length = 10)
+    private OrderType orderType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "risk_level", nullable = false, length = 10)
+    private RiskLevel riskLevel;
+
+    protected MrpResult() {
+    }
+
+    private MrpResult(Long mrpPlanId, MrpLine line, RiskLevel riskLevel, int scale) {
+        this.mrpPlanId = mrpPlanId;
+        this.itemId = line.itemId();
+        this.lowLevelCode = line.lowLevelCode();
+        this.requireDate = line.requireDate();
+        this.grossRequirement = stored(line.grossRequirement(), scale);
+        this.scrapAdjusted = stored(line.scrapAdjusted(), scale);
+        this.onHand = stored(line.onHand(), scale);
+        this.scheduledReceipt = stored(line.scheduledReceipt(), scale);
+        this.safetyStock = stored(line.safetyStock(), scale);
+        this.netRequirement = stored(line.netRequirement(), scale);
+        this.lotSizingPolicy = line.lotSizingPolicy();
+        this.plannedOrderQty = stored(line.plannedOrderQty(), scale);
+        this.orderReleaseDate = line.orderReleaseDate();
+        this.orderType = line.orderType();
+        this.riskLevel = riskLevel;
+    }
+
+    /**
+     * 계산 결과 한 줄을 저장 형태로 변환한다.
+     *
+     * @param riskLevel 계산 시점 기준으로 굳힌 위험도
+     * @param scale     저장 정밀도. 계산 정밀도(6)보다 낮으므로 여기서 한 번 줄인다
+     */
+    public static MrpResult of(Long mrpPlanId, MrpLine line, RiskLevel riskLevel, int scale) {
+        if (mrpPlanId == null) {
+            throw new IllegalArgumentException("mrpPlanId must not be null");
+        }
+        if (line == null) {
+            throw new IllegalArgumentException("line must not be null");
+        }
+        return new MrpResult(mrpPlanId, line, riskLevel, scale);
+    }
+
+    /**
+     * 저장 정밀도로 맞춘다. HALF_UP은 「날짜·수량 계산 규칙」의 저장 규칙이다.
+     *
+     * <p>null은 0으로 둔다 — 수량 컬럼이 비어 있으면 집계마다 null 처리를 해야 하고,
+     * "계산하지 않았다"와 "0이다"의 구분은 {@code order_release_date}가 이미 하고 있다.
+     */
+    private static BigDecimal stored(BigDecimal value, int scale) {
+        return value == null
+                ? BigDecimal.ZERO.setScale(scale)
+                : value.setScale(scale, java.math.RoundingMode.HALF_UP);
+    }
+
+    /** 같은 품목·소요일 조합. Pegging을 결과 행에 붙일 때의 키다. */
+    public Key key() {
+        return new Key(itemId, requireDate);
+    }
+
+    /** {@code (item_id, require_date)} — 한 회차 안에서 결과 행을 유일하게 지목한다. */
+    public record Key(long itemId, LocalDate requireDate) {
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getMrpPlanId() {
+        return mrpPlanId;
+    }
+
+    public Long getItemId() {
+        return itemId;
+    }
+
+    public int getLowLevelCode() {
+        return lowLevelCode;
+    }
+
+    public LocalDate getRequireDate() {
+        return requireDate;
+    }
+
+    public BigDecimal getGrossRequirement() {
+        return grossRequirement;
+    }
+
+    public BigDecimal getScrapAdjusted() {
+        return scrapAdjusted;
+    }
+
+    public BigDecimal getOnHand() {
+        return onHand;
+    }
+
+    public BigDecimal getScheduledReceipt() {
+        return scheduledReceipt;
+    }
+
+    public BigDecimal getSafetyStock() {
+        return safetyStock;
+    }
+
+    public BigDecimal getNetRequirement() {
+        return netRequirement;
+    }
+
+    public LotSizingPolicy getLotSizingPolicy() {
+        return lotSizingPolicy;
+    }
+
+    public BigDecimal getPlannedOrderQty() {
+        return plannedOrderQty;
+    }
+
+    public LocalDate getOrderReleaseDate() {
+        return orderReleaseDate;
+    }
+
+    public OrderType getOrderType() {
+        return orderType;
+    }
+
+    public RiskLevel getRiskLevel() {
+        return riskLevel;
+    }
+}

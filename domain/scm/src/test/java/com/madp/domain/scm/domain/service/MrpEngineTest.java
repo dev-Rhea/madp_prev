@@ -10,6 +10,8 @@ import com.madp.domain.scm.domain.vo.MrpExceptionCode;
 import com.madp.domain.scm.domain.vo.MrpLine;
 import com.madp.domain.scm.domain.vo.OrderType;
 import com.madp.domain.scm.domain.vo.PeggingLink;
+import com.madp.domain.scm.domain.vo.PeggingNode;
+import com.madp.domain.scm.domain.vo.RiskLevel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -340,6 +342,41 @@ class MrpEngineTest {
     class Pegging {
 
         @Test
+        @DisplayName("★ 생산계획까지 역추적된다 — 이게 없으면 최상위 품목에서 끊긴다")
+        void tracesBackToProductionPlan() {
+            long planId = 55L;
+            MrpInput input = specExample()
+                    .addTopLevelDemand(FG_A, SEP_15, bd("100"), planId)
+                    .build();
+
+            MrpCalculation result = engine().run(input, TODAY);
+            PeggingRecorder recorder = new PeggingRecorder(MrpQuantityPolicy.defaults());
+            result.peggingLinks().forEach(link ->
+                    recorder.record(link.source(), link.component(), link.quantity()));
+
+            Map<PeggingNode, BigDecimal> roots = recorder.traceToRoots(
+                    PeggingNode.item(RM_BLOCK, LocalDate.of(2026, 9, 8)));
+
+            assertThat(roots).hasSize(1);
+            PeggingNode root = roots.keySet().iterator().next();
+            assertThat(root.isDemandRoot())
+                    .as("뿌리는 품목이 아니라 생산계획이어야 한다")
+                    .isTrue();
+            assertThat(root.referenceId()).isEqualTo(planId);
+            assertThat(roots.get(root)).isEqualByComparingTo("100");
+        }
+
+        @Test
+        @DisplayName("근거 계획을 주지 않으면 최상위 품목이 뿌리가 된다")
+        void withoutPlanIdRootIsTopItem() {
+            MrpCalculation result = engine().run(
+                    specExample().addTopLevelDemand(FG_A, SEP_15, bd("100")).build(), TODAY);
+
+            assertThat(result.peggingLinks())
+                    .noneMatch(link -> link.source().isDemandRoot());
+        }
+
+        @Test
         @DisplayName("소요 발생 근거가 기록된다")
         void recordsPegging() {
             MrpCalculation result = engine().run(
@@ -424,9 +461,25 @@ class MrpEngineTest {
                     specExample().addTopLevelDemand(FG_A, SEP_15, bd("100")).build(), TODAY);
             MrpLine fg = lineOf(result, FG_A).orElseThrow();   // 발주일 9/10
 
-            assertThat(fg.riskLevel(LocalDate.of(2026, 9, 20), 7)).isEqualTo("HIGH");
-            assertThat(fg.riskLevel(LocalDate.of(2026, 9, 5), 7)).isEqualTo("MEDIUM");
-            assertThat(fg.riskLevel(LocalDate.of(2026, 8, 1), 7)).isEqualTo("LOW");
+            assertThat(fg.riskLevel(LocalDate.of(2026, 9, 20), 7)).isEqualTo(RiskLevel.HIGH);
+            assertThat(fg.riskLevel(LocalDate.of(2026, 9, 5), 7)).isEqualTo(RiskLevel.MEDIUM);
+            assertThat(fg.riskLevel(LocalDate.of(2026, 8, 1), 7)).isEqualTo(RiskLevel.LOW);
+        }
+
+        @Test
+        @DisplayName("안전재고 미달이면 발주일이 멀어도 HIGH — 날짜만 보면 놓친다")
+        void belowSafetyStockIsHigh() {
+            MrpInput input = MrpInput.builder()
+                    .items(List.of(item(FG_A, "FG-A", "FERT", 1, bd("500"))))
+                    .levels(Map.of(FG_A, 0))
+                    .addTopLevelDemand(FG_A, SEP_15, bd("100"))
+                    .onHand(FG_A, bd("100"))
+                    .build();
+
+            MrpLine line = lineOf(engine().run(input, TODAY), FG_A).orElseThrow();
+
+            assertThat(line.belowSafetyStock()).isTrue();
+            assertThat(line.riskLevel(LocalDate.of(2026, 8, 1), 7)).isEqualTo(RiskLevel.HIGH);
         }
     }
 }

@@ -10,8 +10,10 @@ import com.madp.common.api.dto.ItemInfo;
 import com.madp.common.api.dto.ProductionPlanInfo;
 import com.madp.common.web.error.BusinessException;
 import com.madp.common.web.error.ErrorCode;
+import com.madp.domain.scm.domain.entity.MrpPlan;
 import com.madp.domain.scm.domain.entity.ScheduledReceipt;
 import com.madp.domain.scm.domain.repository.InventoryRepository;
+import com.madp.domain.scm.domain.repository.MrpPlanRepository;
 import com.madp.domain.scm.domain.repository.ScheduledReceiptRepository;
 import com.madp.domain.scm.domain.service.GrossRequirementCalculator;
 import com.madp.domain.scm.domain.service.LeadTimeOffsetter;
@@ -27,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -60,6 +63,8 @@ public class MrpOrchestrator {
     private final CalendarQueryPort calendarQueryPort;
     private final InventoryRepository inventoryRepository;
     private final ScheduledReceiptRepository scheduledReceiptRepository;
+    private final MrpPlanRepository mrpPlanRepository;
+    private final MrpResultWriter resultWriter;
     private final LlcRecalculationService llcService;
     private final GrossRequirementCalculator grossCalculator;
     private final NetRequirementCalculator netCalculator;
@@ -73,6 +78,8 @@ public class MrpOrchestrator {
                            CalendarQueryPort calendarQueryPort,
                            InventoryRepository inventoryRepository,
                            ScheduledReceiptRepository scheduledReceiptRepository,
+                           MrpPlanRepository mrpPlanRepository,
+                           MrpResultWriter resultWriter,
                            LlcRecalculationService llcService,
                            GrossRequirementCalculator grossCalculator,
                            NetRequirementCalculator netCalculator,
@@ -85,6 +92,8 @@ public class MrpOrchestrator {
         this.calendarQueryPort = calendarQueryPort;
         this.inventoryRepository = inventoryRepository;
         this.scheduledReceiptRepository = scheduledReceiptRepository;
+        this.mrpPlanRepository = mrpPlanRepository;
+        this.resultWriter = resultWriter;
         this.llcService = llcService;
         this.grossCalculator = grossCalculator;
         this.netCalculator = netCalculator;
@@ -92,15 +101,17 @@ public class MrpOrchestrator {
         this.policy = policy;
         this.clock = clock;
     }
-
     /**
-     * MRP 실행.
+     * MRP 실행 후 결과를 저장한다.
+     *
+     * <p><b>회차 헤더를 계산 전에 저장한다.</b> 결과 행이 {@code mrp_plan_id}를 필요로 하고,
+     * 도중에 죽었을 때 RUNNING으로 남은 행이 있어야 무엇이 실패했는지 알 수 있다.
      *
      * @throws BusinessException 생산계획 없음(ERR_SC_060), 미확정(ERR_SC_061),
      *                           조회 기간 오류(ERR_SC_066)
      */
     @Transactional
-    public MrpCalculation run(MrpRunCommand command) {
+    public MrpRunResult run(MrpRunCommand command) {
         validate(command);
 
         ProductionPlanInfo anchor = productionPlanQueryPort.findById(command.productionPlanId())
@@ -117,26 +128,55 @@ public class MrpOrchestrator {
             llcService.recalculate();
         }
 
+        MrpPlan plan = mrpPlanRepository.save(MrpPlan.start(
+                command.productionPlanId(), command.targetFrom(), command.targetTo(),
+                Instant.now(clock)));
+
+        try {
+            return execute(plan, anchor, command);
+        } catch (RuntimeException e) {
+            // 실패한 회차도 흔적을 남긴다. 조용히 사라지면 왜 결과가 없는지 알 수 없다
+            plan.fail(Instant.now(clock));
+            mrpPlanRepository.save(plan);
+            throw e;
+        }
+    }
+
+    private MrpRunResult execute(MrpPlan plan, ProductionPlanInfo anchor,
+                                 MrpRunCommand command) {
+
         List<ProductionPlanInfo> demands = productionPlanQueryPort.findConfirmedBetween(
                 anchor.plantId(), command.targetFrom(), command.targetTo());
+
+        LocalDate today = LocalDate.now(clock);
         if (demands.isEmpty()) {
+            // 계산할 것이 없는 것은 실패가 아니다. 빈 회차로 정상 종료한다
             log.warn("no confirmed production plan in {} ~ {}",
                     command.targetFrom(), command.targetTo());
-            return new MrpCalculation(List.of(), List.of(), 0);
+            plan.complete(0, false, Instant.now(clock));
+            mrpPlanRepository.save(plan);
+            return new MrpRunResult(plan.getId(), new MrpCalculation(List.of(), List.of(), 0),
+                    new MrpResultWriter.WriteSummary(0, 0, 0));
         }
 
         MrpInput input = assemble(demands);
         MrpEngine engine = new MrpEngine(grossCalculator, netCalculator, orderQtyCalculator,
                 leadTimeOffsetter(anchor.plantId(), command), policy);
 
-        LocalDate today = LocalDate.now(clock);
         MrpCalculation calculation = engine.run(input, today);
+        MrpResultWriter.WriteSummary summary =
+                resultWriter.write(plan.getId(), calculation, today);
 
-        log.info("MRP done: plans={}, lines={}, orders={}, maxLevel={}, exceptions={}",
-                demands.size(), calculation.lines().size(), calculation.orderCount(),
-                calculation.maxLevel(), calculation.exceptionCounts());
+        plan.complete(summary.exceptionCount(), calculation.hasError(), Instant.now(clock));
+        mrpPlanRepository.save(plan);
 
-        return calculation;
+        log.info("MRP done: planId={}, plans={}, results={}, pegging={}, exceptions={}, "
+                        + "orders={}, maxLevel={}, status={}",
+                plan.getId(), demands.size(), summary.resultCount(), summary.peggingCount(),
+                summary.exceptionCount(), calculation.orderCount(), calculation.maxLevel(),
+                plan.getStatus());
+
+        return new MrpRunResult(plan.getId(), calculation, summary);
     }
 
     /**
@@ -149,7 +189,8 @@ public class MrpOrchestrator {
         MrpInput.Builder builder = MrpInput.builder();
 
         for (ProductionPlanInfo plan : demands) {
-            builder.addTopLevelDemand(plan.itemId(), plan.planDate(), plan.plannedQty());
+            builder.addTopLevelDemand(plan.itemId(), plan.planDate(), plan.plannedQty(),
+                    plan.productionPlanId());
         }
 
         List<BomComponent> components = bomQueryPort.findAllComponents();
@@ -222,5 +263,17 @@ public class MrpOrchestrator {
         public MrpRunCommand(long productionPlanId, LocalDate targetFrom, LocalDate targetTo) {
             this(productionPlanId, targetFrom, targetTo, 180);
         }
+    }
+
+    /**
+     * 실행 결과.
+     *
+     * <p>계산 결과를 그대로 돌려주는 이유는 <b>테스트가 저장을 거치지 않고 검증할 수 있어야</b>
+     * 하기 때문이다. 조회 API는 { mrpPlanId}로 다시 읽는다.
+     */
+    public record MrpRunResult(
+            Long mrpPlanId,
+            MrpCalculation calculation,
+            MrpResultWriter.WriteSummary summary) {
     }
 }

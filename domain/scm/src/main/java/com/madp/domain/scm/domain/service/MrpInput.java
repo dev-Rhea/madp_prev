@@ -33,6 +33,7 @@ public final class MrpInput {
     private final Map<Long, BigDecimal> onHandByItem;
     private final Map<Long, List<DatedQty>> receiptsByItem;
     private final Map<Long, Integer> levelByItem;
+    private final Map<MrpDemand.Key, Map<Long, BigDecimal>> demandSources;
     private final int maxLevel;
 
     private MrpInput(Map<MrpDemand.Key, MrpDemand> topLevelDemands,
@@ -40,13 +41,15 @@ public final class MrpInput {
                      Map<Long, List<BomComponent>> componentsByParent,
                      Map<Long, BigDecimal> onHandByItem,
                      Map<Long, List<DatedQty>> receiptsByItem,
-                     Map<Long, Integer> levelByItem) {
+                     Map<Long, Integer> levelByItem,
+                     Map<MrpDemand.Key, Map<Long, BigDecimal>> demandSources) {
         this.topLevelDemands = topLevelDemands;
         this.items = items;
         this.componentsByParent = componentsByParent;
         this.onHandByItem = onHandByItem;
         this.receiptsByItem = receiptsByItem;
         this.levelByItem = levelByItem;
+        this.demandSources = demandSources;
         this.maxLevel = levelByItem.values().stream().mapToInt(Integer::intValue).max().orElse(0);
     }
 
@@ -56,6 +59,16 @@ public final class MrpInput {
 
     Map<MrpDemand.Key, MrpDemand> topLevelDemands() {
         return topLevelDemands;
+    }
+
+    /**
+     * 최상위 수요 하나가 어느 생산계획에서 얼마씩 왔는지.
+     *
+     * <p>Pegging이 <b>생산계획까지</b> 닿으려면 이 정보가 필요하다. 없으면 역추적이
+     * 최상위 품목에서 끊겨 "어느 계획 때문인가"에 답하지 못한다.
+     */
+    Map<Long, BigDecimal> sourcesOf(MrpDemand.Key key) {
+        return demandSources.getOrDefault(key, Map.of());
     }
 
     int maxLevel() {
@@ -112,6 +125,8 @@ public final class MrpInput {
         private final Map<Long, List<BomComponent>> components = new HashMap<>();
         private final Map<Long, BigDecimal> onHand = new HashMap<>();
         private final Map<Long, List<DatedQty>> receipts = new HashMap<>();
+        private final Map<MrpDemand.Key, Map<Long, BigDecimal>> demandSources =
+                new LinkedHashMap<>();
         private Map<Long, ItemInfo> items = Map.of();
         private Map<Long, Integer> levels = Map.of();
 
@@ -123,6 +138,21 @@ public final class MrpInput {
         public Builder addTopLevelDemand(long itemId, LocalDate requireDate, BigDecimal qty) {
             demands.merge(new MrpDemand.Key(itemId, requireDate),
                     MrpDemand.of(qty), MrpDemand::plus);
+            return this;
+        }
+
+        /**
+         * 근거 생산계획까지 함께 남기는 형태. <b>운영 경로는 이쪽을 쓴다.</b>
+         *
+         * <p>같은 품목·같은 날짜에 여러 계획이 걸리면 각각의 기여분이 따로 쌓인다.
+         * 합쳐버리면 나중에 어느 계획을 얼마나 줄여야 하는지 알 수 없다.
+         */
+        public Builder addTopLevelDemand(long itemId, LocalDate requireDate, BigDecimal qty,
+                                         long productionPlanId) {
+            MrpDemand.Key key = new MrpDemand.Key(itemId, requireDate);
+            demands.merge(key, MrpDemand.of(qty), MrpDemand::plus);
+            demandSources.computeIfAbsent(key, k -> new LinkedHashMap<>())
+                    .merge(productionPlanId, qty, BigDecimal::add);
             return this;
         }
 
@@ -160,7 +190,8 @@ public final class MrpInput {
 
         public MrpInput build() {
             return new MrpInput(Map.copyOf(demands), items, Map.copyOf(components),
-                    Map.copyOf(onHand), Map.copyOf(receipts), levels);
+                    Map.copyOf(onHand), Map.copyOf(receipts), levels,
+                    Map.copyOf(demandSources));
         }
     }
 }

@@ -64,16 +64,15 @@ public record MrpLine(
     /**
      * 위험도. 「날짜·수량 계산 규칙」 7장과 ERD의 판정 기준을 따른다.
      *
-     * <p>발주일이 이미 지났으면 HIGH — 지금 발주해도 늦다. 7일 이내면 MEDIUM.
-     * 이 판정이 8/25 SupplyRisk로 승격된다.
+     * <p>이 판정이 8/25 SupplyRisk로 승격된다.
      */
-    public String riskLevel(LocalDate today, int mediumThresholdDays) {
-        if (orderReleaseDate == null) {
-            return "HIGH";
-        }
-        if (orderReleaseDate.isBefore(today)) {
-            return "HIGH";
-        }
-        return orderReleaseDate.isAfter(today.plusDays(mediumThresholdDays)) ? "LOW" : "MEDIUM";
+    public RiskLevel riskLevel(LocalDate today, int mediumThresholdDays) {
+        return RiskLevel.of(orderReleaseDate, belowSafetyStock(), today, mediumThresholdDays);
+    }
+
+    /** 현재고가 안전재고에 못 미치는가. ERR_SC_902와 같은 조건이다. */
+    public boolean belowSafetyStock() {
+        return safetyStock != null && safetyStock.signum() > 0
+                && onHand != null && onHand.compareTo(safetyStock) < 0;
     }
 }

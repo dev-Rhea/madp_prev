@@ -78,6 +78,8 @@ public final class MrpEngine {
         Map<MrpDemand.Key, MrpDemand> pending = new LinkedHashMap<>(input.topLevelDemands());
         List<MrpLine> lines = new ArrayList<>();
 
+        recordDemandOrigins(input, pegging);
+
         int maxLevel = input.maxLevel();
         for (int level = 0; level <= maxLevel; level++) {
             List<MrpDemand.Key> atLevel = keysAtLevel(pending, input, level);
@@ -93,6 +95,20 @@ public final class MrpEngine {
             }
         }
         return new MrpCalculation(lines, pegging.links(), maxLevel);
+    }
+
+    /**
+     * 최상위 수요가 어느 생산계획에서 왔는지 먼저 기록한다.
+     *
+     * <p>이게 없으면 역추적이 최상위 품목에서 멈춘다. "볼트 12,000개를 왜 사는가"의 답은
+     * "FG-A 때문"이 아니라 "9월 A차종 계획 P-1024 때문"이어야 조치가 가능하다.
+     */
+    private void recordDemandOrigins(MrpInput input, PeggingRecorder pegging) {
+        input.topLevelDemands().keySet().forEach(key ->
+                input.sourcesOf(key).forEach((planId, qty) -> pegging.record(
+                        PeggingNode.demand(planId, key.requireDate()),
+                        PeggingNode.item(key.itemId(), key.requireDate()),
+                        qty)));
     }
 
     /**
