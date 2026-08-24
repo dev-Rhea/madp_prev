@@ -1,5 +1,6 @@
 package com.madp.domain.master.infrastructure.persistence;
 
+import com.madp.common.api.dto.BomComponent;
 import com.madp.common.api.dto.BomEdge;
 import com.madp.domain.master.domain.entity.QBom;
 import com.querydsl.core.types.Projections;
@@ -33,6 +34,17 @@ public class BomGraphQueryDsl {
                         bom.parentItemId, bom.childItemId))
                 .from(bom)
                 .where(bom.active.isTrue())
+                .fetch();
+    }
+
+    /** 소요량·스크랩률까지. MRP 전개의 입력이다. */
+    public List<BomComponent> findAllComponents() {
+        return queryFactory
+                .select(Projections.constructor(BomComponent.class,
+                        bom.parentItemId, bom.childItemId, bom.qtyPerUnit, bom.scrapRate))
+                .from(bom)
+                .where(bom.active.isTrue())
+                .orderBy(bom.parentItemId.asc(), bom.seq.asc())
                 .fetch();
     }
 

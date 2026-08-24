@@ -1,5 +1,6 @@
 package com.madp.common.api;
 
+import com.madp.common.api.dto.BomComponent;
 import com.madp.common.api.dto.BomEdge;
 
 import java.util.List;
@@ -19,6 +20,14 @@ public interface BomQueryPort {
      * 조회 API 경로에서는 쓰지 않는다.
      */
     List<BomEdge> findAllActiveEdges();
+
+    /**
+     * 소요량·스크랩률까지 포함한 활성 BOM 구성 전체. <b>MRP 전개의 입력</b>이다.
+     *
+     * <p>{ #findAllActiveEdges()}는 LLC 계산용이라 ID만 있으면 되지만, 전개는
+     * 수량을 곱해야 한다. 50만 건을 다루므로 필요한 쪽만 골라 쓴다.
+     */
+    List<BomComponent> findAllComponents();
 
     /** BOM에 등장하는 모든 품목 ID. 간선이 없는 품목까지 LLC 0으로 넣으려면 필요하다. */
     List<Long> findAllItemIdsInBom();

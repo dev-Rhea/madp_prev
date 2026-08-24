@@ -1,6 +1,7 @@
 package com.madp.domain.master.infrastructure.adapter;
 
 import com.madp.common.api.BomQueryPort;
+import com.madp.common.api.dto.BomComponent;
 import com.madp.common.api.dto.BomEdge;
 import com.madp.domain.master.infrastructure.persistence.BomGraphQueryDsl;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,11 @@ public class BomQueryAdapter implements BomQueryPort {
     @Override
     public List<BomEdge> findAllActiveEdges() {
         return graphQuery.findAllActiveEdges();
+    }
+
+    @Override
+    public List<BomComponent> findAllComponents() {
+        return graphQuery.findAllComponents();
     }
 
     @Override
