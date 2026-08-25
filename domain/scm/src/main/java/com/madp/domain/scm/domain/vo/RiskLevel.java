@@ -21,6 +21,28 @@ public enum RiskLevel {
     LOW;
 
     /**
+     * 이 위험도가 { other}보다 심각한가.
+     *
+     * <p>선언 순서가 곧 심각도 순서이지만 그 사실에 기대어 { compareTo}를 직접 쓰면
+     * 읽는 쪽이 ordinal 방향을 매번 되짚어야 한다. 상수 순서를 바꾸는 순간 조용히
+     * 뒤집히는 종류의 코드다.
+     */
+    public boolean isMoreSevereThan(RiskLevel other) {
+        return other != null && compareTo(other) < 0;
+    }
+
+    /** 둘 중 더 심각한 쪽. 품목 단위로 여러 소요일을 묶을 때 쓴다. */
+    public static RiskLevel worst(RiskLevel first, RiskLevel second) {
+        if (first == null) {
+            return second;
+        }
+        if (second == null) {
+            return first;
+        }
+        return first.isMoreSevereThan(second) ? first : second;
+    }
+
+    /**
      * ERD의 판정 기준.
      *
      * <p>안전재고 미달이 HIGH인 이유는 발주일과 무관하게 이미 결품 위험 구간에

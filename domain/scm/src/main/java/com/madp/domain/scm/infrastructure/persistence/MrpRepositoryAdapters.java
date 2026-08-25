@@ -3,6 +3,7 @@ package com.madp.domain.scm.infrastructure.persistence;
 import com.madp.domain.scm.domain.entity.MrpException;
 import com.madp.domain.scm.domain.entity.MrpPegging;
 import com.madp.domain.scm.domain.entity.MrpPlan;
+import com.madp.domain.scm.domain.entity.MrpPlanStatus;
 import com.madp.domain.scm.domain.entity.MrpResult;
 import com.madp.domain.scm.domain.entity.QMrpException;
 import com.madp.domain.scm.domain.entity.QMrpPegging;
@@ -60,6 +61,15 @@ public class MrpRepositoryAdapters {
             public Optional<MrpPlan> findLatest(Long productionPlanId) {
                 return Optional.ofNullable(queryFactory.selectFrom(mrpPlan)
                         .where(mrpPlan.productionPlanId.eq(productionPlanId))
+                        .orderBy(mrpPlan.startedAt.desc(), mrpPlan.id.desc())
+                        .fetchFirst());
+            }
+
+            @Override
+            public Optional<MrpPlan> findLatestFinished() {
+                return Optional.ofNullable(queryFactory.selectFrom(mrpPlan)
+                        .where(mrpPlan.status.ne(MrpPlanStatus.RUNNING)
+                                .and(mrpPlan.status.ne(MrpPlanStatus.FAILED)))
                         .orderBy(mrpPlan.startedAt.desc(), mrpPlan.id.desc())
                         .fetchFirst());
             }
