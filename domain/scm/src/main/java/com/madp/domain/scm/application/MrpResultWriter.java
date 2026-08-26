@@ -85,6 +85,21 @@ public class MrpResultWriter {
         return new WriteSummary(results.size(), peggingCount, exceptionCount);
     }
 
+    /**
+     * 회차의 기존 결과를 전부 지운다. <b>재실행 전에 호출한다.</b>
+     *
+     * <p>순서가 저장의 역순이다 — Pegging이 결과 행을 가리키므로 자식부터 지운다.
+     * 물리 FK는 없지만 순서를 뒤집으면 중간에 끊겼을 때 고아 행이 남는다.
+     *
+     * @return 지운 행 수 합계. 0이면 첫 실행이라는 뜻이다
+     */
+    public int purge(Long mrpPlanId) {
+        int pegging = peggingRepository.deleteByPlanId(mrpPlanId);
+        int exceptions = exceptionRepository.deleteByPlanId(mrpPlanId);
+        int results = resultRepository.deleteByPlanId(mrpPlanId);
+        return pegging + exceptions + results;
+    }
+
     private List<MrpResult> saveResults(Long mrpPlanId, MrpCalculation calculation,
                                         LocalDate today) {
         List<MrpResult> rows = new ArrayList<>(calculation.lines().size());

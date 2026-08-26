@@ -96,6 +96,13 @@ public class MrpRepositoryAdapters {
             }
 
             @Override
+            public int deleteByPlanId(Long mrpPlanId) {
+                return (int) queryFactory.delete(mrpResult)
+                        .where(mrpResult.mrpPlanId.eq(mrpPlanId))
+                        .execute();
+            }
+
+            @Override
             public long countByPlanId(Long mrpPlanId) {
                 Long total = queryFactory.select(mrpResult.count())
                         .from(mrpResult)
@@ -113,6 +120,17 @@ public class MrpRepositoryAdapters {
             @Override
             public List<MrpPegging> saveAll(List<MrpPegging> links) {
                 return jpa.saveAll(links);
+            }
+
+            @Override
+            public int deleteByPlanId(Long mrpPlanId) {
+                // Pegging은 회차를 직접 들고 있지 않다. 결과 행을 통해 지운다
+                return (int) queryFactory.delete(mrpPegging)
+                        .where(mrpPegging.mrpResultId.in(
+                                com.querydsl.jpa.JPAExpressions.select(mrpResult.id)
+                                        .from(mrpResult)
+                                        .where(mrpResult.mrpPlanId.eq(mrpPlanId))))
+                        .execute();
             }
 
             @Override
@@ -141,6 +159,13 @@ public class MrpRepositoryAdapters {
             @Override
             public List<MrpException> saveAll(List<MrpException> exceptions) {
                 return jpa.saveAll(exceptions);
+            }
+
+            @Override
+            public int deleteByPlanId(Long mrpPlanId) {
+                return (int) queryFactory.delete(mrpException)
+                        .where(mrpException.mrpPlanId.eq(mrpPlanId))
+                        .execute();
             }
 
             @Override

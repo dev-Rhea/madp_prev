@@ -314,6 +314,13 @@ class MrpResultWriterTest {
         }
 
         @Override
+        public int deleteByPlanId(Long mrpPlanId) {
+            List<MrpResult> doomed = findByPlanId(mrpPlanId);
+            saved.removeAll(doomed);
+            return doomed.size();
+        }
+
+        @Override
         public long countByPlanId(Long mrpPlanId) {
             return findByPlanId(mrpPlanId).size();
         }
@@ -335,6 +342,13 @@ class MrpResultWriterTest {
         public List<MrpPegging> saveAll(List<MrpPegging> links) {
             saved.addAll(links);
             return links;
+        }
+
+        @Override
+        public int deleteByPlanId(Long mrpPlanId) {
+            int removed = saved.size();
+            saved.clear();
+            return removed;
         }
 
         @Override
@@ -364,6 +378,13 @@ class MrpResultWriterTest {
         @Override
         public List<MrpException> findByPlanId(Long mrpPlanId) {
             return saved.stream().filter(e -> e.getMrpPlanId().equals(mrpPlanId)).toList();
+        }
+
+        @Override
+        public int deleteByPlanId(Long mrpPlanId) {
+            List<MrpException> doomed = findByPlanId(mrpPlanId);
+            saved.removeAll(doomed);
+            return doomed.size();
         }
     }
 }

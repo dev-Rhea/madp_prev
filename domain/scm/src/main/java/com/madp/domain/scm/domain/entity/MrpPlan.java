@@ -119,6 +119,20 @@ public class MrpPlan extends BaseTimeEntity {
         this.finishedAt = finishedAt;
     }
 
+    /**
+     * 재시작. 종료 상태를 되돌려 RUNNING으로 만든다.
+     *
+     * <p><b>새 회차를 만들지 않는 이유.</b> 재시작은 같은 JobInstance의 이어달리기이고,
+     * 회차를 새로 파면 실패한 껍데기가 이력에 쌓여 "몇 번 돌렸나"를 셀 수 없게 된다.
+     * 결과 행은 호출자가 미리 지운다.
+     */
+    public void reopen(Instant restartedAt) {
+        this.status = MrpPlanStatus.RUNNING;
+        this.exceptionCount = 0;
+        this.startedAt = restartedAt;
+        this.finishedAt = null;
+    }
+
     /** 9월 Spring Batch 전환 시 StepExecution 연결. */
     public void linkJobExecution(Long jobExecutionId) {
         this.jobExecutionId = jobExecutionId;

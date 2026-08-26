@@ -12,4 +12,6 @@ public interface MrpExceptionRepository {
     List<MrpException> saveAll(List<MrpException> exceptions);
 
     List<MrpException> findByPlanId(Long mrpPlanId);
+
+    int deleteByPlanId(Long mrpPlanId);
 }

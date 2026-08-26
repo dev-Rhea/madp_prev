@@ -20,5 +20,14 @@ public interface MrpResultRepository {
 
     List<MrpResult> findByPlanId(Long mrpPlanId);
 
+    /**
+     * 회차의 결과 행을 전부 지운다. <b>재시작 멱등성의 핵심이다.</b>
+     *
+     * <p>중단된 실행이 남긴 절반짜리 결과 위에 다시 쓰면 같은 소요가 두 번 잡힌다.
+     *
+     * @return 지운 행 수
+     */
+    int deleteByPlanId(Long mrpPlanId);
+
     long countByPlanId(Long mrpPlanId);
 }

@@ -128,9 +128,7 @@ public class MrpOrchestrator {
             llcService.recalculate();
         }
 
-        MrpPlan plan = mrpPlanRepository.save(MrpPlan.start(
-                command.productionPlanId(), command.targetFrom(), command.targetTo(),
-                Instant.now(clock)));
+        MrpPlan plan = resolvePlan(command);
 
         try {
             return execute(plan, anchor, command);
@@ -140,6 +138,36 @@ public class MrpOrchestrator {
             mrpPlanRepository.save(plan);
             throw e;
         }
+    }
+
+    /**
+     * 이 회차의 헤더를 확보한다.
+     *
+     * <p><b>회차 ID를 미리 받는 경로가 있는 이유는 배치 때문이다.</b> 비동기 실행은 202와
+     * 함께 회차 ID를 돌려줘야 하므로 헤더가 Job 시작 전에 존재해야 하고, 그 ID가
+     * JobParameter가 되면 재시작 시 같은 회차로 돌아온다.
+     *
+     * <p>재시작이면 <b>그 회차의 결과 행을 먼저 지운다.</b> 중단된 실행이 남긴 절반짜리
+     * 결과 위에 다시 쓰면 같은 소요가 두 번 잡힌다. 지우는 범위는 이 회차뿐이며
+     * 과거 회차는 건드리지 않는다 — 회차 비교가 그것으로 성립한다.
+     */
+    private MrpPlan resolvePlan(MrpRunCommand command) {
+        if (command.mrpPlanId() == null) {
+            return mrpPlanRepository.save(MrpPlan.start(
+                    command.productionPlanId(), command.targetFrom(), command.targetTo(),
+                    Instant.now(clock)));
+        }
+        MrpPlan existing = mrpPlanRepository.findById(command.mrpPlanId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.ERR_SC_068)
+                        .with("mrpPlanId", command.mrpPlanId()));
+
+        int purged = resultWriter.purge(existing.getId());
+        if (purged > 0) {
+            log.warn("restart detected — purged {} rows of mrp plan {}",
+                    purged, existing.getId());
+        }
+        existing.reopen(Instant.now(clock));
+        return mrpPlanRepository.save(existing);
     }
 
     private MrpRunResult execute(MrpPlan plan, ProductionPlanInfo anchor,
@@ -253,15 +281,24 @@ public class MrpOrchestrator {
     /**
      * @param calendarLookbackDays 캘린더를 소요 구간보다 얼마나 앞에서부터 적재할지.
      *                             다단계 리드타임 역산이 이 범위를 넘으면 ERR_PP_006이 난다
+     * @param mrpPlanId            이미 만들어 둔 회차 헤더. null이면 새로 만든다.
+     *                             배치는 202 응답에 회차 ID를 실어야 하므로 미리 만든다
      */
     public record MrpRunCommand(
             long productionPlanId,
             LocalDate targetFrom,
             LocalDate targetTo,
-            int calendarLookbackDays) {
+            int calendarLookbackDays,
+            Long mrpPlanId) {
 
         public MrpRunCommand(long productionPlanId, LocalDate targetFrom, LocalDate targetTo) {
-            this(productionPlanId, targetFrom, targetTo, 180);
+            this(productionPlanId, targetFrom, targetTo, 180, null);
+        }
+
+        /** 배치 경로 — 헤더를 미리 만들어 두고 그 ID로 실행한다. */
+        public MrpRunCommand withPlan(Long mrpPlanId) {
+            return new MrpRunCommand(productionPlanId, targetFrom, targetTo,
+                    calendarLookbackDays, mrpPlanId);
         }
     }
 
@@ -269,7 +306,7 @@ public class MrpOrchestrator {
      * 실행 결과.
      *
      * <p>계산 결과를 그대로 돌려주는 이유는 <b>테스트가 저장을 거치지 않고 검증할 수 있어야</b>
-     * 하기 때문이다. 조회 API는 { mrpPlanId}로 다시 읽는다.
+     * 하기 때문이다. 조회 API는 {@code mrpPlanId}로 다시 읽는다.
      */
     public record MrpRunResult(
             Long mrpPlanId,
