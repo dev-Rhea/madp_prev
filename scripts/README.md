@@ -114,3 +114,62 @@ MRP batch (500k rows, 3 runs, median):
   before: XXm XXs (XXX rows/sec)
   after:  XXm XXs (XXX rows/sec)
 ```
+
+---
+
+# 소규모 측정 (품목 100건)
+
+전체 데이터가 없을 때 쓴다. **구조는 그대로 두고 규모만 줄인다.**
+
+```bash
+./gradlew bootRun --args='--spring.profiles.active=local,seed --seed.scale=0.001'
+```
+
+| | 품목 | 레벨 |
+| --- | --- | --- |
+| `--seed.scale=0.001` | 100 (2/8/20/30/40) | 5단계 유지 |
+| `--seed.scale=0.1` | 10,000 | 5단계 유지 |
+| `--seed.scale=1.0` | 100,000 | 5단계 유지 |
+
+레벨 구성이 유지되므로 **다단계 전개·LLC 순서·Pegging이 전부 동작한다.** 규모만 작다.
+
+청크도 맞춰 줄인다 — 100행에 청크 1000은 아무 의미가 없다.
+
+```yaml
+madp:
+  scm:
+    mrp:
+      batch:
+        result-chunk: 100
+```
+
+## 이 규모에서 잴 수 있는 것과 없는 것
+
+| 항목 | 100건에서 | 이유 |
+| --- | --- | --- |
+| **N+1 제거** | ✅ 그대로 드러난다 | **행 수가 아니라 쿼리 수**의 문제다. 조립 단계가 200쿼리 → 5쿼리 |
+| 파이프라인 정합성 | ✅ | 전개·저장·Pegging·조회가 끝까지 도는지 |
+| 멱등성·재시작 | ✅ | 행 수와 무관하다 |
+| **JDBC 배치 insert** | ❌ | 100행 차이는 JVM 워밍업과 커넥션 셋업에 묻힌다 |
+| **reWriteBatchedInserts** | ❌ | 위와 같음 |
+| chunkSize 곡선 | ❌ | 꺾이는 지점이 나타날 만큼 행이 없다 |
+
+## 그래서 지금 기록할 것
+
+시간 대신 **쿼리 수**를 남긴다. 이건 100건에서도 정직한 수치다.
+
+```yaml
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+```
+
+```
+MRP assembly (100 items):
+  before: 205 queries   (5 + 품목 100 × 2)
+  after:    5 queries
+```
+
+배치 insert의 Before/After는 **데이터가 갖춰진 뒤** 다시 잰다. 그전까지는
+`JdbcBatchItemWriter` Todo를 완료로 표시하지 않는다 — 측정 없는 성능 개선은
+개선이라고 말할 근거가 없다.

@@ -68,9 +68,23 @@ public record SeedSpec(
         return new SeedSpec(1.0, 42L, FULL_LEVEL_COUNTS, 1L, 1L);
     }
 
-    /** 개발용 1/10. */
+    /** 개발용 1/10. 품목 1만. */
     public static SeedSpec small() {
         return new SeedSpec(0.1, 42L, FULL_LEVEL_COUNTS, 1L, 1L);
+    }
+
+    /**
+     * 품목 100건. <b>파이프라인이 끝까지 도는지 확인하는 용도다.</b>
+     *
+     * <p>레벨 구성이 { 2 / 8 / 20 / 30 / 40}이라 5단계 BOM이 그대로 유지된다.
+     * 규모만 줄이고 구조는 남기므로 LLC 순서·다단계 전개·Pegging이 전부 동작한다.
+     *
+     * <p><b>성능 수치를 내는 데는 쓸 수 없다.</b> 100행에서는 JDBC 배치 insert의 효과가
+     * JVM 워밍업과 커넥션 셋업에 묻힌다. 다만 N+1 제거는 <b>행 수가 아니라 쿼리 수</b>의
+     * 문제라 이 규모에서도 그대로 드러난다 — 조립 단계가 200쿼리에서 5쿼리가 된다.
+     */
+    public static SeedSpec tiny() {
+        return new SeedSpec(0.001, 42L, FULL_LEVEL_COUNTS, 1L, 1L);
     }
 
     /** BOM 규모를 키운다. 성능 측정에서 목표 건수를 맞출 때 쓴다. */
