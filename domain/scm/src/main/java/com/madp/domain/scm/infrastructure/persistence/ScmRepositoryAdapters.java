@@ -47,6 +47,26 @@ public class ScmRepositoryAdapters {
             }
 
             @Override
+            public java.util.Map<Long, java.math.BigDecimal> sumAvailableByItem() {
+                // 합산과 차감을 DB에서 끝낸다. 엔티티를 실어 오면 행 수만큼 객체가 생긴다
+                var rows = queryFactory
+                        .select(inventory.id.itemId,
+                                inventory.onHandQty.subtract(inventory.allocatedQty).sum())
+                        .from(inventory)
+                        .groupBy(inventory.id.itemId)
+                        .fetch();
+
+                java.util.Map<Long, java.math.BigDecimal> available =
+                        new java.util.HashMap<>(rows.size());
+                for (var row : rows) {
+                    java.math.BigDecimal quantity = row.get(1, java.math.BigDecimal.class);
+                    available.put(row.get(0, Long.class),
+                            quantity == null ? java.math.BigDecimal.ZERO : quantity);
+                }
+                return available;
+            }
+
+            @Override
             public List<Inventory> search(Long warehouseId, Long itemId, long offset, int limit) {
                 return queryFactory.selectFrom(inventory)
                         .where(where(warehouseId, itemId))
@@ -110,6 +130,14 @@ public class ScmRepositoryAdapters {
             public List<ScheduledReceipt> findArrivingBefore(Long itemId, LocalDate requireDate) {
                 return jpa.findAllByItemIdAndExpectedDateLessThanOrderByExpectedDateAsc(
                         itemId, requireDate);
+            }
+
+            @Override
+            public List<ScheduledReceipt> findAllArrivingBefore(LocalDate limit) {
+                return queryFactory.selectFrom(receipt)
+                        .where(receipt.expectedDate.lt(limit))
+                        .orderBy(receipt.itemId.asc(), receipt.expectedDate.asc())
+                        .fetch();
             }
         };
     }

@@ -58,3 +58,59 @@ java -Xms2g -Xmx2g -XX:+UseG1GC \
 읽는다. 접수 지연과 폴링 간격이 섞이면 무엇을 재는지가 흐려진다.
 
 **측정 중에는 API를 두드리지 않는다.** 배치와 조회가 같은 커넥션 풀을 쓴다.
+
+---
+
+# 성능 개선 (8/27)
+
+## 반드시 함께 켜야 하는 설정
+
+`MrpBulkInsert`만 넣고 아래 옵션을 빠뜨리면 **개선 폭이 절반 이하로 줄어든다.**
+`batchUpdate`는 같은 SQL을 N번 보내고, 그것을 다중 VALUES 한 문장으로 다시 쓰는 것은
+드라이버의 일이다.
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/madp?reWriteBatchedInserts=true
+```
+
+```
+INSERT INTO t VALUES (?)  × 1000    →    INSERT INTO t VALUES (?),(?),...,(?)
+```
+
+**두 가지를 따로 측정한다.** 한 번에 켜면 어느 쪽이 얼마나 기여했는지 알 수 없다.
+
+| # | 상태 | 측정 |
+| --- | --- | --- |
+| 0 | JPA `saveAll` + IDENTITY | Before |
+| 1 | `MrpBulkInsert` + 시퀀스 | `reWriteBatchedInserts` **없이** |
+| 2 | 위 + `reWriteBatchedInserts=true` | After |
+
+## chunkSize
+
+```yaml
+madp:
+  scm:
+    mrp:
+      batch:
+        result-chunk: 1000     # 기본값
+```
+
+한 번에 묶는 행 수다. **크다고 계속 빨라지지 않는다.**
+
+| 값 | 결과 |
+| --- | --- |
+| 작다 (100) | 왕복이 늘어 느리다 |
+| 적당 (500~2000) | 왕복과 메모리가 균형 |
+| 크다 (10000+) | 드라이버가 배치 전체를 들고 있어 메모리가 튀고, 실패 시 어느 지점에서 깨졌는지 알기 어렵다 |
+
+500 / 1000 / 2000 / 5000으로 각각 재서 꺾이는 지점을 기록한다.
+
+## 커밋에 측정치를 남긴다
+
+```
+MRP batch (500k rows, 3 runs, median):
+  before: XXm XXs (XXX rows/sec)
+  after:  XXm XXs (XXX rows/sec)
+```

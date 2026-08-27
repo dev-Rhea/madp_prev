@@ -13,6 +13,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -55,8 +56,22 @@ import java.time.LocalDate;
         })
 public class MrpResult extends BaseTimeEntity {
 
+    /**
+     * <b>IDENTITY가 아니라 SEQUENCE다.</b> IDENTITY는 생성 키를 받으려고 Hibernate가 매 행마다
+     * 즉시 insert를 날리므로 <b>JDBC 배치가 원천적으로 불가능</b>하다. 50만 행이면 왕복
+     * 50만 번이다.
+     *
+     * <p>이유가 하나 더 있는데 이쪽이 더 결정적이다 — Pegging이 {@code mrp_result_id}를
+     * 가리키므로 <b>저장 전에 ID를 알아야</b> 되읽기 없이 근거를 붙일 수 있다.
+     * 시퀀스는 미리 뽑아 둘 수 있다.
+     *
+     * <p>{@code allocationSize}가 큰 이유는 배치가 한 번에 수십만 개를 쓰기 때문이다.
+     * 기본값 50이면 시퀀스 호출만 1만 번이다.
+     */
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "mrp_result_seq_gen")
+    @SequenceGenerator(name = "mrp_result_seq_gen", sequenceName = "mrp_result_seq",
+            allocationSize = 500)
     @Column(name = "mrp_result_id")
     private Long id;
 
@@ -183,6 +198,24 @@ public class MrpResult extends BaseTimeEntity {
         return value == null
                 ? BigDecimal.ZERO.setScale(scale)
                 : value.setScale(scale, java.math.RoundingMode.HALF_UP);
+    }
+
+    /**
+     * 저장 어댑터가 시퀀스에서 뽑은 ID를 붙인다.
+     *
+     * <p><b>영속화 계층 전용이다.</b> JDBC 배치 insert는 Hibernate를 거치지 않으므로
+     * ID를 코드가 직접 넣어야 한다. 이미 붙어 있으면 실패시킨다 — 두 번 붙이는 상황은
+     * 같은 행을 두 번 저장하려는 것이고, 조용히 덮으면 Pegging이 엉뚱한 행을 가리킨다.
+     */
+    public void assignId(Long assigned) {
+        if (this.id != null) {
+            throw new IllegalStateException(
+                    "mrp_result already has an id: " + this.id + " (tried " + assigned + ")");
+        }
+        if (assigned == null) {
+            throw new IllegalArgumentException("assigned id must not be null");
+        }
+        this.id = assigned;
     }
 
     /** 같은 품목·소요일 조합. Pegging을 결과 행에 붙일 때의 키다. */

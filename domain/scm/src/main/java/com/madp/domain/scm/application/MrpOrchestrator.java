@@ -210,8 +210,21 @@ public class MrpOrchestrator {
     /**
      * 계산에 필요한 데이터를 모은다.
      *
-     * <p><b>품목과 BOM은 한 번에 읽는다.</b> 전개 도중 품목마다 조회하면 그것이 곧 N+1이고,
-     * 10만 품목 규모에서는 그 비용이 계산 자체를 압도한다.
+     * <p><b>모든 조회가 건수와 무관하게 고정 횟수다.</b> 품목 수에 비례해 쿼리가 늘면
+     * 10만 품목 규모에서 그 비용이 계산 자체를 압도한다.
+     *
+     * <pre>
+     *   BOM 구성    1회
+     *   LLC         1회
+     *   품목         1회
+     *   재고         1회  ← 품목마다 조회하던 것을 집계 한 방으로
+     *   입고예정      1회  ← 위와 같음
+     * </pre>
+     *
+     * <p>재고와 입고예정은 품목 ID로 거르지 않고 <b>통째로 읽어 메모리에서 나눈다.</b>
+     * 품목 ID 10만 개를 IN 절에 넣는 것은 대안이 아니다 — 파싱과 플랜 수립이 조회보다
+     * 오래 걸린다. 입고예정만 날짜로 자르는데, 소요 구간 밖의 도착분은 어차피
+     * 차감 대상이 아니기 때문이다.
      */
     private MrpInput assemble(List<ProductionPlanInfo> demands) {
         MrpInput.Builder builder = MrpInput.builder();
@@ -230,15 +243,18 @@ public class MrpOrchestrator {
         List<ItemInfo> items = itemQueryPort.findAllByIds(relevantItemIds(demands, components));
         builder.items(items);
 
-        for (ItemInfo item : items) {
-            inventoryRepository.findByItemId(item.itemId())
-                    .forEach(inv -> builder.onHand(item.itemId(), inv.availableQty()));
+        inventoryRepository.sumAvailableByItem().forEach(builder::onHand);
 
-            for (ScheduledReceipt receipt : scheduledReceiptRepository
-                    .search(item.itemId(), null, null)) {
-                builder.scheduledReceipt(
-                        receipt.getItemId(), receipt.getExpectedDate(), receipt.getQty());
-            }
+        // 소요일 당일 도착은 늦으므로, 마지막 소요일까지 도착하는 것만 있으면 된다
+        LocalDate lastRequireDate = demands.stream()
+                .map(ProductionPlanInfo::planDate)
+                .max(LocalDate::compareTo)
+                .orElseThrow();
+
+        for (ScheduledReceipt receipt : scheduledReceiptRepository
+                .findAllArrivingBefore(lastRequireDate)) {
+            builder.scheduledReceipt(
+                    receipt.getItemId(), receipt.getExpectedDate(), receipt.getQty());
         }
         return builder.build();
     }

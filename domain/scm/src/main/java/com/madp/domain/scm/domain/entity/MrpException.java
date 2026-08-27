@@ -11,6 +11,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 
 import java.time.LocalDate;
@@ -36,8 +37,11 @@ import java.time.LocalDate;
         })
 public class MrpException extends BaseTimeEntity {
 
+    // SEQUENCE인 이유는 MrpResult와 같다 — IDENTITY는 JDBC 배치 insert를 막는다
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "mrp_exception_seq_gen")
+    @SequenceGenerator(name = "mrp_exception_seq_gen", sequenceName = "mrp_exception_seq",
+            allocationSize = 500)
     @Column(name = "exception_id")
     private Long id;
 

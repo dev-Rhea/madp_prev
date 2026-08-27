@@ -1,5 +1,6 @@
 package com.madp.domain.scm.infrastructure.persistence;
 
+import com.madp.domain.scm.batch.MrpBatchProperties;
 import com.madp.domain.scm.domain.entity.MrpException;
 import com.madp.domain.scm.domain.entity.MrpPegging;
 import com.madp.domain.scm.domain.entity.MrpPlan;
@@ -77,12 +78,14 @@ public class MrpRepositoryAdapters {
     }
 
     @Bean
-    public MrpResultRepository mrpResultRepository(MrpResultJpaRepository jpa,
-                                                   JPAQueryFactory queryFactory) {
+    public MrpResultRepository mrpResultRepository(JPAQueryFactory queryFactory,
+                                                   MrpBulkInsert bulkInsert,
+                                                   MrpBatchProperties batchProperties) {
         return new MrpResultRepository() {
             @Override
             public List<MrpResult> saveAll(List<MrpResult> results) {
-                return jpa.saveAll(results);
+                // JPA가 아니라 JDBC 배치다. 이유는 MrpBulkInsert 주석에 있다
+                return bulkInsert.insertResults(results, batchProperties.resultChunk());
             }
 
             @Override
@@ -114,12 +117,13 @@ public class MrpRepositoryAdapters {
     }
 
     @Bean
-    public MrpPeggingRepository mrpPeggingRepository(MrpPeggingJpaRepository jpa,
-                                                     JPAQueryFactory queryFactory) {
+    public MrpPeggingRepository mrpPeggingRepository(JPAQueryFactory queryFactory,
+                                                     MrpBulkInsert bulkInsert,
+                                                     MrpBatchProperties batchProperties) {
         return new MrpPeggingRepository() {
             @Override
             public List<MrpPegging> saveAll(List<MrpPegging> links) {
-                return jpa.saveAll(links);
+                return bulkInsert.insertPegging(links, batchProperties.resultChunk());
             }
 
             @Override
@@ -153,12 +157,13 @@ public class MrpRepositoryAdapters {
     }
 
     @Bean
-    public MrpExceptionRepository mrpExceptionRepository(MrpExceptionJpaRepository jpa,
-                                                         JPAQueryFactory queryFactory) {
+    public MrpExceptionRepository mrpExceptionRepository(JPAQueryFactory queryFactory,
+                                                         MrpBulkInsert bulkInsert,
+                                                         MrpBatchProperties batchProperties) {
         return new MrpExceptionRepository() {
             @Override
             public List<MrpException> saveAll(List<MrpException> exceptions) {
-                return jpa.saveAll(exceptions);
+                return bulkInsert.insertExceptions(exceptions, batchProperties.resultChunk());
             }
 
             @Override

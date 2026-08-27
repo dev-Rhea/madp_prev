@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 재시작 멱등성 검증.
@@ -149,6 +150,44 @@ class MrpRestartIdempotencyTest {
 
             // 결과 2 + Pegging 1 + 예외 1
             assertThat(writer.purge(PLAN_A)).isEqualTo(4);
+        }
+    }
+
+    @Nested
+    @DisplayName("ID 사전 할당")
+    class IdAssignment {
+
+        private MrpResult row() {
+            return MrpResult.of(PLAN_A,
+                    line(FG_A, "FG-A", 0, SEP_15, SEP_10, List.of()),
+                    com.madp.domain.scm.domain.vo.RiskLevel.MEDIUM, 3);
+        }
+
+        @Test
+        @DisplayName("★ ID를 두 번 붙일 수 없다 — Pegging이 엉뚱한 행을 가리키게 된다")
+        void cannotAssignTwice() {
+            MrpResult result = row();
+            result.assignId(1L);
+
+            assertThatThrownBy(() -> result.assignId(2L))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("already has an id");
+        }
+
+        @Test
+        @DisplayName("null ID는 거부한다")
+        void rejectsNullId() {
+            assertThatThrownBy(() -> row().assignId(null))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("붙인 ID가 그대로 읽힌다")
+        void assignedIdIsReadable() {
+            MrpResult result = row();
+            result.assignId(4242L);
+
+            assertThat(result.getId()).isEqualTo(4242L);
         }
     }
 

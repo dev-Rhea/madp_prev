@@ -10,6 +10,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
+import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 
@@ -37,8 +38,11 @@ import java.math.RoundingMode;
         })
 public class MrpPegging extends BaseTimeEntity {
 
+    // SEQUENCE인 이유는 MrpResult와 같다 — IDENTITY는 JDBC 배치 insert를 막는다
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "mrp_pegging_seq_gen")
+    @SequenceGenerator(name = "mrp_pegging_seq_gen", sequenceName = "mrp_pegging_seq",
+            allocationSize = 500)
     @Column(name = "pegging_id")
     private Long id;
 
@@ -67,7 +71,11 @@ public class MrpPegging extends BaseTimeEntity {
     private BigDecimal qty;
 
     /**
-     * 뿌리까지의 대표 경로. {@code "P-1024 > 1001@2026-09-15 > 2001@2026-09-10"} 형태.
+     * 뿌리까지의 대표 경로. <b>품목 ID 체인</b>이다 — {@code "1001>2001"} 형태.
+     *
+     * <p>코드가 아니라 ID를 담는 이유는 품목 마스터가 바뀌면 과거 회차의 경로가 존재하지
+     * 않는 이름을 갖게 되기 때문이다. 조회 API가 코드 배열로 바꿔 내보낸다.
+     * 최상위 생산계획은 {@code source_id}에 이미 있으므로 경로에 넣지 않는다.
      *
      * <p><b>대표 경로이지 전부가 아니다.</b> 다이아몬드 구조에서는 같은 소요에 여러 경로가
      * 있고, 그 전체는 이 테이블의 행들이 이루는 그래프다. 이 컬럼은 화면에 한 줄로
