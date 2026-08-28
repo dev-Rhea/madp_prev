@@ -173,3 +173,46 @@ MRP assembly (100 items):
 배치 insert의 Before/After는 **데이터가 갖춰진 뒤** 다시 잰다. 그전까지는
 `JdbcBatchItemWriter` Todo를 완료로 표시하지 않는다 — 측정 없는 성능 개선은
 개선이라고 말할 근거가 없다.
+
+---
+
+# 인덱스 · 캐시 측정 (8/28)
+
+```bash
+psql -d madp -v plan=1 -v item=1001 -f scripts/explain-queries.sql
+./scripts/cache-hit-rate.sh
+./scripts/cache-hit-rate.sh --reset-hint    # Cold/Warm 재측정 절차
+```
+
+## EXPLAIN — BUFFERS를 반드시 켠다
+
+시간만 적으면 **"캐시 덕분 아니냐"는 반문에 답할 수 없다.** `shared read`가 줄어든
+것은 캐시가 아니라 **실제로 읽을 블록이 줄었다**는 뜻이고, 인덱스가 일했다는 유일한
+직접 증거다.
+
+```
+Before  Seq Scan on bom   (actual time=0.02..118.4 rows=330164)
+          Buffers: shared read=2841
+After   Index Scan using idx_bom_parent  (actual time=0.01..0.09 rows=6)
+          Buffers: shared hit=4
+```
+
+순서: `ANALYZE` → 워밍업 1회 → 3회 측정 → 중간값. **워밍업을 건너뛰면 첫 실행의
+디스크 읽기가 Before에 섞여 인덱스 효과가 부풀려진다.**
+
+스크립트 끝에 `pg_stat_user_indexes`를 찍는다. **`idx_scan = 0`인 인덱스는 아무도
+쓰지 않는다는 뜻**이고, 쓰지 않는 인덱스는 insert만 느리게 하므로 지워야 한다.
+
+## 캐시 히트율 — Cold와 Warm을 둘 다
+
+Warm만 보여주면 "두 번째부터 빠른 건 당연"이라는 반문에 답할 수 없다.
+
+| | 절차 | 기대 |
+| --- | --- | --- |
+| Cold | 앱 재시작 → `redis-cli FLUSHDB` → API 1회 | 히트율 0% |
+| Warm | 같은 API 20회 | 90% 이상 (운영 런북 목표) |
+
+Cold에서 0%가 아니면 캐시가 비워지지 않은 것이다.
+
+**카운터는 앱 메모리에 있어 재시작 외에는 리셋 방법이 없다.** `enableStatistics()`가
+꺼져 있으면 전부 0으로 나오는데, 캐시가 안 도는 것이 아니라 세지 않는 것이다.

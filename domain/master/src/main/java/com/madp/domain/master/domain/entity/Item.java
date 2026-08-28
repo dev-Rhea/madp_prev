@@ -11,6 +11,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
@@ -32,7 +33,15 @@ import java.math.BigDecimal;
  * 해석할 수 없게 된다.
  */
 @Entity
-@Table(name = "item", schema = "master_db")
+@Table(
+        name = "item",
+        schema = "master_db",
+        indexes = {
+                // 품목 목록 조회의 주 경로. 논리 삭제 필터가 항상 붙으므로 함께 넣는다
+                @Index(name = "idx_item_type_plant",
+                        columnList = "item_type, plant_id, is_deleted"),
+                @Index(name = "idx_item_name", columnList = "name")
+        })
 public class Item extends BaseTimeEntity {
 
     @Id

@@ -31,7 +31,15 @@ import java.time.LocalDate;
 @Table(
         name = "scheduled_receipt",
         schema = "scm_db",
-        indexes = @Index(name = "idx_sr_item_date", columnList = "item_id, expected_date"))
+        indexes = {
+                @Index(name = "idx_sr_item_date", columnList = "item_id, expected_date"),
+                /*
+                 * 품목을 가리지 않고 날짜로만 훑는 경로. MRP가 조립 단계에서
+                 * findAllArrivingBefore(마지막 소요일)로 한 번에 읽는다.
+                 * 위 인덱스는 선두가 item_id라 이 스캔에 쓰이지 않는다.
+                 */
+                @Index(name = "idx_sr_date", columnList = "expected_date")
+        })
 public class ScheduledReceipt extends BaseTimeEntity {
 
     @Id

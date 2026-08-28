@@ -45,6 +45,17 @@ public class RedisCacheConfig {
 
     private static final Duration DEFAULT_TTL = Duration.ofMinutes(10);
 
+    /*
+     * 통계를 켜는 이유
+     * ─────────────
+     * enableStatistics()가 없으면 RedisCacheManager는 조회 횟수를 세지 않는다.
+     * Actuator의 cache.gets 메트릭이 hit/miss 구분 없이 0으로만 나오므로
+     * 히트율을 측정할 방법 자체가 없다.
+     *
+     * 비용은 캐시당 메모리 카운터 몇 개다. 캐싱이 효과가 있다고 주장하려면 근거가
+     * 있어야 하고, 그 근거를 만드는 값으로는 싸다.
+     */
+
     @Bean
     public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory,
                                           ObjectMapper objectMapper) {
@@ -57,7 +68,10 @@ public class RedisCacheConfig {
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(defaults)
+                // 캐시를 시작 시점에 만들어 둔다. 지연 생성하면 Micrometer가 startup에
+                // 바인딩할 대상을 찾지 못해 히트율 메트릭이 아예 나오지 않는다
                 .withInitialCacheConfigurations(perCache)
+                .enableStatistics()
                 .build();
     }
 

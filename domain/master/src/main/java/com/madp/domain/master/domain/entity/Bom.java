@@ -8,6 +8,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
@@ -31,7 +32,19 @@ import java.time.LocalDate;
         schema = "master_db",
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_bom_parent_child_effective",
-                columnNames = {"parent_item_id", "child_item_id", "effective_from"}))
+                columnNames = {"parent_item_id", "child_item_id", "effective_from"}),
+        indexes = {
+                /*
+                 * 정전개 — 상위에서 하위로. MRP가 매 회차 타는 경로다.
+                 * findAllComponents()가 is_active로 거르고 parent 순으로 읽는다.
+                 */
+                @Index(name = "idx_bom_parent", columnList = "parent_item_id, is_active"),
+                /*
+                 * 역전개(Where-used) — 하위에서 상위로.
+                 * 없으면 단종 영향도 조회가 BOM 전체 풀스캔이 된다.
+                 */
+                @Index(name = "idx_bom_child", columnList = "child_item_id, is_active")
+        })
 public class Bom extends BaseTimeEntity {
 
     /** 리비전 미사용 구간의 종료일. */

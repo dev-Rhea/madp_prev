@@ -30,7 +30,13 @@ import java.time.LocalDate;
         schema = "scm_db",
         indexes = {
                 @Index(name = "idx_mrp_plan_source", columnList = "production_plan_id"),
-                @Index(name = "idx_mrp_plan_status", columnList = "status, started_at")
+                @Index(name = "idx_mrp_plan_status", columnList = "status, started_at"),
+                /*
+                 * findLatestFinished()용. RUNNING·FAILED를 부등호로 걸러 최신 하나를
+                 * 집으므로 status 선두 인덱스로는 탐색이 되지 않는다 — 정렬만 인덱스로
+                 * 해결하고 상위 몇 건에서 상태를 확인하는 편이 빠르다.
+                 */
+                @Index(name = "idx_mrp_plan_started", columnList = "started_at")
         })
 public class MrpPlan extends BaseTimeEntity {
 

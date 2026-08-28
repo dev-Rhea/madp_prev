@@ -52,7 +52,14 @@ import java.time.LocalDate;
                 // 커서 페이징 전용. lookup 인덱스는 선두가 item_id라 (require_date, id)
                 // 순서 스캔에 쓰이지 않는다
                 @Index(name = "idx_mrp_result_cursor",
-                        columnList = "mrp_plan_id, require_date, mrp_result_id")
+                        columnList = "mrp_plan_id, require_date, mrp_result_id"),
+                /*
+                 * 위험도 판정용. "발주일 < 오늘"이 HIGH 조건의 핵심인데,
+                 * idx_mrp_result_release는 선두가 order_type이라 order_type을 지정하지
+                 * 않는 이 조회에는 쓰이지 않는다. PostgreSQL은 skip scan을 하지 않는다.
+                 */
+                @Index(name = "idx_mrp_result_release_date",
+                        columnList = "mrp_plan_id, order_release_date")
         })
 public class MrpResult extends BaseTimeEntity {
 
