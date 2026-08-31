@@ -1,0 +1,78 @@
+# 로컬 실행용. PostgreSQL · Redis · 앱.
+#
+# ── 검증 상태 ─────────────────────────────────────────────────────────────
+# Gradle 빌드 파일이 이 저장소에 없어 **띄워 보지 않았다.**
+#
+#   docker compose up -d postgres redis    # 인프라만 (앱은 IDE에서)
+#   docker compose up --build              # 전부
+
+name: madp
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: madp
+      POSTGRES_USER: madp
+      POSTGRES_PASSWORD: madp
+      # 측정 환경을 scripts/README.md의 고정값과 맞춘다.
+      # 여기가 다르면 그 문서의 수치와 비교할 수 없다
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - max_connections=100
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready만 보면 기동 중인 인스턴스도 통과한다. 실제 쿼리를 던진다
+      test: ["CMD-SHELL", "psql -U madp -d madp -c 'SELECT 1' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    # 캐시라서 영속화하지 않는다. 재시작하면 비워지는 게 맞고,
+    # Cold 측정을 할 때도 그 편이 낫다
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+    depends_on:
+      # started가 아니라 healthy를 기다린다. 포트만 열린 DB에 붙으면
+      # Flyway가 실패하고 앱이 죽는다
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      # reWriteBatchedInserts가 없으면 JDBC 배치 insert의 효과가 절반 이하다.
+      # 코드가 아니라 이 URL이 켜는 것이므로 여기에 둔다
+      SPRING_DATASOURCE_URL: >-
+        jdbc:postgresql://postgres:5432/madp?reWriteBatchedInserts=true
+      SPRING_DATASOURCE_USERNAME: madp
+      SPRING_DATASOURCE_PASSWORD: madp
+      SPRING_DATA_REDIS_HOST: redis
+      # 새벽 2시에 로컬에서 배치가 도는 것은 사고다
+      MADP_PRODUCTION_SEQUENCE_SCHEDULE_ENABLED: "false"
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres-data:
