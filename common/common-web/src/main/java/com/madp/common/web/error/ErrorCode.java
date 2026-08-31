@@ -84,6 +84,8 @@ public enum ErrorCode {
     ERR_PP_023(HttpStatus.CONFLICT, "다른 사용자가 먼저 수정했습니다"),
     ERR_PP_024(HttpStatus.UNPROCESSABLE_ENTITY, "순서 제약 규칙을 위반합니다"),
     ERR_PP_025(HttpStatus.INTERNAL_SERVER_ERROR, "순번 채번 공간이 소진되었습니다"),
+    ERR_PP_026(HttpStatus.BAD_REQUEST, "커서 값이 유효하지 않습니다"),
+    ERR_PP_027(HttpStatus.CONFLICT, "이미 생산순서가 생성된 계획입니다"),
 
     // ---------- SC — 기준정보 ----------
     ERR_SC_001(HttpStatus.NOT_FOUND, "품목을 찾을 수 없습니다"),
