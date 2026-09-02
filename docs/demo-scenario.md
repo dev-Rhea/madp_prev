@@ -85,6 +85,10 @@ curl -X POST "$API/production-orders/generate" -d '{"plantId":1,"planDate":"2026
 
 ## 1:30 — MRP 실행 (30초)
 
+> "생산계획을 확정하는 순간 **MRP는 이미 한 번 돌았습니다.** 확정 이벤트를 scm이
+> 커밋 이후에 받아서 접수합니다. 여기서 수동으로 한 번 더 도는 건 재계산이고,
+> **새 회차가 생깁니다** — 결과를 덮어쓰지 않는 이유가 어제 계획과 비교하기 위해서입니다."
+
 ```bash
 curl -X POST "$API/mrp/run" -d '{"productionPlanId":1,"targetFrom":"2026-09-01","targetTo":"2026-09-30"}'
 # → 202 { "jobExecutionId": 901, "mrpPlanId": 301, "status": "STARTING" }
@@ -180,6 +184,9 @@ curl "$API/supply-risks?riskLevel=HIGH" | jq
 - [ ] 위험도에 HIGH가 하나라도 나오는가 — 없으면 발주일이 전부 미래다.
       `targetFrom`을 당기거나 시연 날짜를 조정할 것
 - [ ] `wait-job.sh`가 30초 안에 끝나는가
+- [ ] **확정 시 자동 트리거로 회차가 이미 하나 생겼는가** — `GET /mrp/executions`로 확인.
+      2:00 구간에서 조회할 `mrpPlanId`를 헷갈리지 않으려면 최신 회차를 써야 한다.
+      자동 트리거를 끄려면 `madp.scm.mrp.auto-trigger.enabled=false`
 
 ## 하지 말 것
 
