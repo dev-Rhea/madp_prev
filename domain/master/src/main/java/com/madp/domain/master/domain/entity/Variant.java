@@ -6,7 +6,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.Table;
 
 /**
@@ -37,7 +38,11 @@ public class Variant extends BaseTimeEntity {
     @Column(name = "name", nullable = false, length = 200)
     private String name;
 
-    @Lob
+    /*
+     * @Lob이 아닌 이유는 MrpPegging.path와 같다 — PostgreSQL에서 CLOB은 oid가 된다.
+     * 이 값은 Jackson이 문자열로 읽고 쓰므로 text여야 한다.
+     */
+    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
     @Column(name = "option_json")
     private String optionJson;
 

@@ -25,9 +25,12 @@ CREATE TABLE IF NOT EXISTS production_db.production_order (
     planned_end         TIMESTAMP,
     status              VARCHAR(20)  NOT NULL,
     version             BIGINT       NOT NULL DEFAULT 0,
-    created_at          TIMESTAMP    NOT NULL,
+    -- Instant는 TIMESTAMPTZ다. Hibernate 7의 PostgreSQLDialect가 TIMESTAMP_UTC를
+    -- TIMESTAMP_WITH_TIMEZONE으로 매핑한다 -- planned_start/end는 LocalDateTime이라
+    -- 그냥 TIMESTAMP인 것과 대비된다
+    created_at          TIMESTAMPTZ  NOT NULL,
     created_by          VARCHAR(50),
-    updated_at          TIMESTAMP    NOT NULL,
+    updated_at          TIMESTAMPTZ  NOT NULL,
     updated_by          VARCHAR(50)
 );
 

@@ -11,7 +11,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.SequenceGenerator;
-import jakarta.persistence.Lob;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
@@ -81,7 +82,14 @@ public class MrpPegging extends BaseTimeEntity {
      * 있고, 그 전체는 이 테이블의 행들이 이루는 그래프다. 이 컬럼은 화면에 한 줄로
      * 보여주기 위한 것이라 각 단계에서 기여가 가장 큰 상위를 따라간다.
      */
-    @Lob
+    /*
+     * @Lob을 쓰지 않는다. PostgreSQL 방언이 CLOB을 oid(대용량 객체 참조)로 매핑하므로
+     * 컬럼에 문자열이 아니라 OID가 들어간다. MrpBulkInsert가 setString으로 쓰고
+     * 조회가 String으로 읽는 이 컬럼에는 맞지 않는다 — 런타임에 깨진다.
+     *
+     * LONG32VARCHAR가 PostgreSQL의 text로 매핑된다.
+     */
+    @JdbcTypeCode(SqlTypes.LONG32VARCHAR)
     @Column(name = "path")
     private String path;
 
