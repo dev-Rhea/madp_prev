@@ -43,7 +43,7 @@ public class MrpPegging extends BaseTimeEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "mrp_pegging_seq_gen")
     @SequenceGenerator(name = "mrp_pegging_seq_gen", sequenceName = "mrp_pegging_seq",
-            allocationSize = 500)
+            schema = "scm_db", allocationSize = 500)
     @Column(name = "pegging_id")
     private Long id;
 

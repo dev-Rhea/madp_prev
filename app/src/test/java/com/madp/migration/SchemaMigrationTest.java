@@ -1,6 +1,13 @@
 package com.madp.migration;
 
 import com.madp.support.IntegrationTestSupport;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.job.parameters.JobParametersBuilder;
+import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.job.JobInstance;
+import org.springframework.batch.infrastructure.item.ExecutionContext;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.repository.support.ResourcelessJobRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -168,6 +175,44 @@ class SchemaMigrationTest extends IntegrationTestSupport {
                     """, Integer.class, table);
 
             assertThat(count).as("%s", table).isEqualTo(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("배치 저장소가 실제로 DB를 쓰는가")
+    class JobRepositoryIsPersistent {
+
+        @Autowired
+        private JobRepository jobRepository;
+
+        @Test
+        @DisplayName("★ ResourcelessJobRepository가 아니다 — 기본값이면 이력이 메모리에만 남는다")
+        void isNotResourceless() {
+            assertThat(jobRepository)
+                    .as("Batch 6의 기본 저장소는 메모리다. 그대로 두면 V5 테이블을 "
+                            + "아무도 쓰지 않고 재시작 근거가 프로세스와 함께 사라진다")
+                    .isNotInstanceOf(ResourcelessJobRepository.class);
+        }
+
+        @Test
+        @DisplayName("★ 저장한 실행 이력이 scm_db 테이블에 남는다")
+        void writesThroughToTheDatabase() {
+            JobParameters parameters = new JobParametersBuilder()
+                    .addLong("probe", System.nanoTime())
+                    .toJobParameters();
+
+            JobInstance instance = jobRepository.createJobInstance("probe-job", parameters);
+            JobExecution execution = jobRepository.createJobExecution(
+                    instance, parameters, new ExecutionContext());
+
+            Integer rows = jdbc.queryForObject("""
+                    SELECT count(*) FROM scm_db.batch_job_execution
+                    WHERE job_execution_id = ?
+                    """, Integer.class, execution.getId());
+
+            assertThat(rows)
+                    .as("메타 테이블 접두사가 어긋나면 여기서 0이 나온다")
+                    .isEqualTo(1);
         }
     }
 }

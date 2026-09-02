@@ -58,7 +58,8 @@ public class ProductionOrder extends BaseTimeEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "production_order_seq_gen")
     @SequenceGenerator(name = "production_order_seq_gen",
-            sequenceName = "production_order_seq", allocationSize = 500)
+            sequenceName = "production_order_seq",
+            schema = "production_db", allocationSize = 500)
     @Column(name = "production_order_id")
     private Long id;
 

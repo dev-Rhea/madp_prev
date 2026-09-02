@@ -41,7 +41,7 @@ public class MrpException extends BaseTimeEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "mrp_exception_seq_gen")
     @SequenceGenerator(name = "mrp_exception_seq_gen", sequenceName = "mrp_exception_seq",
-            allocationSize = 500)
+            schema = "scm_db", allocationSize = 500)
     @Column(name = "exception_id")
     private Long id;
 

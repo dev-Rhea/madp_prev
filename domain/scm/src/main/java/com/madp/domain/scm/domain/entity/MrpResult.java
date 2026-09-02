@@ -78,7 +78,7 @@ public class MrpResult extends BaseTimeEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "mrp_result_seq_gen")
     @SequenceGenerator(name = "mrp_result_seq_gen", sequenceName = "mrp_result_seq",
-            allocationSize = 500)
+            schema = "scm_db", allocationSize = 500)
     @Column(name = "mrp_result_id")
     private Long id;
 
