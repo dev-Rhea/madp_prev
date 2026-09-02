@@ -1,0 +1,34 @@
+# 통합 테스트 설정. 접속 정보는 IntegrationTestSupport가 컨테이너에서 주입한다.
+spring:
+  jpa:
+    hibernate:
+      # Flyway가 만든 스키마와 엔티티가 어긋나면 부팅을 막는다.
+      # 이 값을 create/update로 바꾸면 마이그레이션을 검증할 수단이 사라진다.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 500
+        order_inserts: true
+        order_updates: true
+        # 시퀀스 INCREMENT와 allocationSize 불일치를 부팅 때 잡는다.
+        # 기본값이 이미 EXCEPTION이지만 명시해 둔다 - 이걸 끄면
+        # ID 충돌이 런타임까지 미뤄진다
+        id:
+          sequence:
+            increment_size_mismatch_strategy: exception
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    # V1이 스키마를 만들기 전에 Flyway가 자기 이력 테이블을 놓을 곳
+    schemas: public
+    locations: classpath:db/migration
+
+  sql:
+    init:
+      mode: never
+
+logging:
+  level:
+    org.hibernate.SQL: info

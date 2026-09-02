@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -39,8 +40,10 @@ import java.util.List;
  *   SELECT nextval('mrp_result_seq') FROM generate_series(1, ?)
  * </pre>
  *
- * <p>Pegging과 예외는 아무도 ID를 읽지 않으므로 SQL 안에서 {@code nextval}을 부른다 —
- * 왕복이 아예 없다.
+ * <p>Pegging과 예외도 같은 방식으로 미리 뽑는다. 한때 SQL 안에서 {@code nextval}을
+ * 불렀지만 그럴 수 없다 — 같은 시퀀스를 JPA가 {@code allocationSize=500}으로 블록
+ * 단위로 쓰기 때문에, 낱개로 뽑은 값은 남의 블록 마지막 번호와 겹친다.
+ * 자세한 근거는 {@link #allocateIds}에 있다.
  *
  * <h2>reWriteBatchedInserts</h2>
  * {@code batchUpdate}는 같은 SQL을 N번 보낸다. PostgreSQL JDBC 드라이버의
@@ -62,8 +65,20 @@ public class MrpBulkInsert {
     /** JPA를 거치지 않으므로 컨버터를 직접 쓴다. 저장 값은 ERD 표기와 같아야 한다. */
     private static final PeggingSourceTypeConverter SOURCE_TYPE = new PeggingSourceTypeConverter();
 
-    private static final String ALLOCATE_RESULT_IDS =
+    /**
+     * 시퀀스 블록 크기. 엔티티의 {@code allocationSize}, DDL의 {@code INCREMENT BY}와
+     * <b>셋이 같아야 한다.</b> 하나만 바꾸면 ID가 충돌한다.
+     */
+    private static final int ID_BLOCK = 500;
+
+    private static final String ALLOCATE_RESULT_BLOCKS =
             "SELECT nextval('scm_db.mrp_result_seq') FROM generate_series(1, ?)";
+
+    private static final String ALLOCATE_PEGGING_BLOCKS =
+            "SELECT nextval('scm_db.mrp_pegging_seq') FROM generate_series(1, ?)";
+
+    private static final String ALLOCATE_EXCEPTION_BLOCKS =
+            "SELECT nextval('scm_db.mrp_exception_seq') FROM generate_series(1, ?)";
 
     private static final String INSERT_RESULT = """
             INSERT INTO scm_db.mrp_result (
@@ -83,7 +98,7 @@ public class MrpBulkInsert {
                 pegging_id, mrp_result_id, source_type, source_id,
                 parent_item_id, qty, path,
                 created_at, created_by, updated_at, updated_by
-            ) VALUES (nextval('scm_db.mrp_pegging_seq'), ?, ?, ?, ?, ?, ?,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?,
                       now(), 'SYSTEM', now(), 'SYSTEM')
             """;
 
@@ -92,7 +107,7 @@ public class MrpBulkInsert {
                 exception_id, mrp_plan_id, item_id, severity,
                 message_code, message, require_date,
                 created_at, created_by, updated_at, updated_by
-            ) VALUES (nextval('scm_db.mrp_exception_seq'), ?, ?, ?, ?, ?, ?,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?,
                       now(), 'SYSTEM', now(), 'SYSTEM')
             """;
 
@@ -111,7 +126,7 @@ public class MrpBulkInsert {
         if (results.isEmpty()) {
             return results;
         }
-        List<Long> ids = allocateIds(results.size());
+        List<Long> ids = allocateIds(ALLOCATE_RESULT_BLOCKS, results.size());
         for (int i = 0; i < results.size(); i++) {
             results.get(i).assignId(ids.get(i));
         }
@@ -148,8 +163,11 @@ public class MrpBulkInsert {
         if (links.isEmpty()) {
             return links;
         }
+        assignIds(links, ALLOCATE_PEGGING_BLOCKS, MrpPegging::assignId);
+
         batched(links, batchSize, INSERT_PEGGING, (ps, row) -> {
             int i = 1;
+            ps.setLong(i++, row.getId());
             ps.setLong(i++, row.getMrpResultId());
 
             ps.setString(i++, SOURCE_TYPE.convertToDatabaseColumn(row.getSourceType()));
@@ -167,8 +185,11 @@ public class MrpBulkInsert {
         if (exceptions.isEmpty()) {
             return exceptions;
         }
+        assignIds(exceptions, ALLOCATE_EXCEPTION_BLOCKS, MrpException::assignId);
+
         batched(exceptions, batchSize, INSERT_EXCEPTION, (ps, row) -> {
             int i = 1;
+            ps.setLong(i++, row.getId());
             ps.setLong(i++, row.getMrpPlanId());
             ps.setLong(i++, row.getItemId());
             ps.setString(i++, name(row.getSeverity()));
@@ -181,17 +202,50 @@ public class MrpBulkInsert {
         return exceptions;
     }
 
+    /** 뽑은 ID를 행에 박는다. 세 테이블이 같은 절차를 쓴다. */
+    private <T> void assignIds(List<T> rows, String allocateSql, IdAssigner<T> assigner) {
+        List<Long> ids = allocateIds(allocateSql, rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            assigner.assign(rows.get(i), ids.get(i));
+        }
+    }
+
+    @FunctionalInterface
+    private interface IdAssigner<T> {
+        void assign(T row, Long id);
+    }
+
     /**
-     * 시퀀스에서 ID를 한 번에 뽑는다.
+     * 시퀀스에서 ID를 블록 단위로 뽑는다.
      *
-     * <p>{@code generate_series}로 한 쿼리에 끝낸다. {@code nextval}을 행마다 부르면
-     * 50만 번 왕복이고, 그러면 배치 insert로 아낀 것을 시퀀스 호출로 다시 잃는다.
+     * <h2>낱개로 뽑으면 안 되는 이유</h2>
+     * 같은 시퀀스를 JPA가 {@code allocationSize=500}으로 쓴다. Hibernate의
+     * {@code PooledOptimizer}는 {@code nextval}이 돌려준 값을 <b>블록의 끝</b>으로
+     * 보고 {@code hi-499 .. hi}를 자기 것으로 쓴다.
+     *
+     * <p>여기서 {@code nextval}을 행마다 불러 그 값을 그대로 ID로 쓰면, 그 값은
+     * JPA가 방금 받은 블록의 <b>마지막 번호</b>다. 두 경로가 같은 ID를 쓰게 된다.
+     * 그래서 이쪽도 같은 규칙을 지킨다 — 받은 값은 블록의 끝이다.
+     *
+     * <p>{@code generate_series}로 필요한 블록 수만큼 한 쿼리에 받는다. 500행에
+     * 왕복 한 번이라 낱개로 뽑을 때보다 오히려 싸다.
+     *
+     * <p>블록의 남는 번호는 버린다. {@code BIGINT} 범위에서 문제가 되지 않고,
+     * ID를 촘촘하게 쓰는 것보다 두 경로가 겹치지 않는 쪽이 중요하다.
      */
-    private List<Long> allocateIds(int count) {
-        List<Long> ids = jdbcTemplate.queryForList(ALLOCATE_RESULT_IDS, Long.class, count);
-        if (ids.size() != count) {
-            throw new IllegalStateException(
-                    "sequence returned " + ids.size() + " ids but " + count + " were requested");
+    private List<Long> allocateIds(String allocateSql, int count) {
+        int blocks = (count + ID_BLOCK - 1) / ID_BLOCK;
+        List<Long> tops = jdbcTemplate.queryForList(allocateSql, Long.class, blocks);
+        if (tops.size() != blocks) {
+            throw new IllegalStateException("sequence returned " + tops.size()
+                    + " blocks but " + blocks + " were requested");
+        }
+
+        List<Long> ids = new ArrayList<>(count);
+        for (Long top : tops) {
+            for (long id = top - ID_BLOCK + 1; id <= top && ids.size() < count; id++) {
+                ids.add(id);
+            }
         }
         return ids;
     }

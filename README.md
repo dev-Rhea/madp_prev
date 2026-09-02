@@ -1,3 +1,13 @@
+| 성능 수치 (Before/After) | 미측정. 측정 도구와 절차는 [`scripts/`](scripts/README.md)에 준비됨 |
+| Flyway V1~V5 | **테스트는 작성됨** (`SchemaMigrationTest`). Docker 없이 실행 못 함 |
+| 위험도 SQL ↔ Java 대조 | **테스트는 작성됨** (`SupplyRiskSqlConsistencyTest`). 위와 같음 |
+| 시퀀스 할당 규칙 | **테스트는 작성됨** (`SequenceAllocationTest`). 위와 같음 |
+| Flyway V1~V5 | **테스트는 작성됨** (`SchemaMigrationTest`). Docker 없이 실행 못 함 |
+| 위험도 SQL ↔ Java 대조 | **테스트는 작성됨** (`SupplyRiskSqlConsistencyTest`). 위와 같음 |
+| 시퀀스 할당 규칙 | **테스트는 작성됨** (`SequenceAllocationTest`). 위와 같음 |
+| Spring Batch Job 실행 | Batch 메타 테이블이 필요해 미실행 |
+| ArchUnit 규칙 | jar 미확보로 컴파일조차 미검증 |
+| Querydsl 런타임 (Hibernate 7) | APT는 통과. 런타임 미검증 |
 # MADP
 
 **통합 공급망 Planning 플랫폼** — 수요계획에서 자재 발주까지, 계획이 왜 그렇게 나왔는지
@@ -52,20 +62,23 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 
 | | |
 |---|---|
-| **테스트** | 534개 통과 · 0 실패 |
+| **테스트** | 541개 통과 · 0 실패 (+ 통합 테스트 3클래스, Docker 필요) |
 | **소스** | main 249 파일 / 테스트 32 클래스 |
 | **엔드포인트** | 14개 컨트롤러 (`/api/v1/**`) |
 | **ADR** | 22건 |
 
 > **소스 코드만 있는 저장소다.** Gradle 빌드 파일과 인프라 설정은 별도 환경에 있다.
 > 검증은 Gradle 캐시의 jar로 `javac` + JUnit Platform을 직접 돌려서 했다 —
-> **DB·Spring 컨테이너 없이 534개가 도는 것 자체가 설계 제약의 결과다.**
+> **DB·Spring 컨테이너 없이 541개가 도는 것 자체가 설계 제약의 결과다.**
 
 **아직 실행해 보지 못한 것** — 정직하게 적는다.
 
 | 항목 | 상태 |
 |---|---|
 | 성능 수치 (Before/After) | 미측정. 측정 도구와 절차는 [`scripts/`](scripts/README.md)에 준비됨 |
+| Flyway V1~V5 | **테스트는 작성됨** (`SchemaMigrationTest`). Docker 없이 실행 못 함 |
+| 위험도 SQL ↔ Java 대조 | **테스트는 작성됨** (`SupplyRiskSqlConsistencyTest`). 위와 같음 |
+| 시퀀스 할당 규칙 | **테스트는 작성됨** (`SequenceAllocationTest`). 위와 같음 |
 | Spring Batch Job 실행 | Batch 메타 테이블이 필요해 미실행 |
 | ArchUnit 규칙 | jar 미확보로 컴파일조차 미검증 |
 | Querydsl 런타임 (Hibernate 7) | APT는 통과. 런타임 미검증 |

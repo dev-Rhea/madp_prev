@@ -6,8 +6,9 @@
 -- PK는 시퀀스다. 하루 480대 × 라인 수를 bulk insert하는데 IDENTITY는 생성 키를
 -- 받으려고 매 행마다 즉시 insert를 날려 배치를 막는다.
 
+-- INCREMENT 500은 엔티티의 allocationSize와 맞춘 값이다. 근거는 V2 주석에 있다.
 CREATE SEQUENCE IF NOT EXISTS production_db.production_order_seq
-    START 1 INCREMENT 1 CACHE 500;
+    START WITH 500 INCREMENT BY 500;
 
 CREATE TABLE IF NOT EXISTS production_db.production_order (
     production_order_id BIGINT       PRIMARY KEY,

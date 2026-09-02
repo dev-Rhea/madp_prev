@@ -159,4 +159,22 @@ public class MrpPegging extends BaseTimeEntity {
     public String getPath() {
         return path;
     }
+
+    /**
+     * 저장 전에 ID를 박는다. JDBC 벌크 경로가 시퀀스에서 미리 뽑아 넣는다.
+     *
+     * <p>인라인 {@code nextval}을 쓰지 않는 이유 — 같은 시퀀스를 JPA가
+     * {@code allocationSize=500}으로 <b>블록 단위</b>로 쓰기 때문이다. 한쪽이 낱개로
+     * 뽑으면 다른 쪽 블록 한가운데 값을 집어 충돌한다.
+     */
+    public void assignId(Long assigned) {
+        if (this.id != null) {
+            throw new IllegalStateException(
+                    "mrp_pegging already has an id: " + this.id + " (tried " + assigned + ")");
+        }
+        if (assigned == null) {
+            throw new IllegalArgumentException("assigned id must not be null");
+        }
+        this.id = assigned;
+    }
 }
