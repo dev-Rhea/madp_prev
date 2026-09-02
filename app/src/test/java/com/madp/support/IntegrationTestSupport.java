@@ -33,7 +33,8 @@ import java.time.Duration;
  *
  * <p><b>{@code @Testcontainers} 확장을 쓰지 않는다.</b> 그 확장은 컨테이너 수명을
  * 테스트 클래스에 묶는데, 여기서는 JVM 전체에 묶어야 한다. 직접 {@code start()}하고
- * 종료는 Ryuk에 맡긴다.
+ * 종료는 별도로 하지 않는다 — 재사용을 켰으므로 컨테이너는 일부러 살려 둔다.
+ * (재사용이 꺼져 있으면 Ryuk이 치운다.)
  *
  * <h2>{@code PostgreSQLContainer} 대신 {@code GenericContainer}인 이유</h2>
  * {@code PostgreSQLContainer}는 {@code org.testcontainers:postgresql} 모듈에 있다.
@@ -45,6 +46,23 @@ import java.time.Duration;
  * 두 번 찍히므로 첫 번째에 붙으면 초기화 도중의 서버를 잡는다.
  * {@code withTimes(2)}가 그것을 막는다 — {@code PostgreSQLContainer}가 하는 일과
  * 정확히 같다.
+ *
+ * <h2>재사용({@code withReuse})</h2>
+ * 켜 두면 컨테이너가 JVM 종료 후에도 살아 있어 다음 실행이 기동을 건너뛴다.
+ * 로컬에서 통합 테스트를 반복해 돌 때 매번 20초씩 아끼는 값이다. 쓰려면
+ * {@code ~/.testcontainers.properties}에 {@code testcontainers.reuse.enable=true}가
+ * 있어야 하고, 없으면 <b>조용히 무시되고</b> 평소처럼 새로 뜬다.
+ *
+ * <p><b>Flyway와 함께 쓸 때 주의할 것이 있다.</b> 재사용된 컨테이너는 지난 실행의
+ * 스키마를 그대로 갖고 있다. 마이그레이션 파일을 고치면 Flyway가 체크섬 불일치로
+ * 실패하거나, 새 파일만 적용해 <b>실제 배포와 다른 상태</b>를 만든다.
+ * 마이그레이션을 건드렸다면 컨테이너를 지우고 다시 시작해야 한다.
+ *
+ * <pre>
+ *   docker rm -f $(docker ps -aq --filter label=org.testcontainers=true)
+ * </pre>
+ *
+ * <p>CI에서는 켜지 않는다. 매번 깨끗한 상태로 시작하는 것이 CI의 존재 이유다.
  *
  * <h2>테스트 격리</h2>
  * 스키마는 한 번만 만들고 <b>데이터는 각 테스트가 스스로 치운다.</b> 매번 컨테이너를
@@ -80,13 +98,16 @@ public abstract class IntegrationTestSupport {
                     .withEnv("POSTGRES_USER", DB_USER)
                     .withEnv("POSTGRES_PASSWORD", DB_PASSWORD)
                     .withExposedPorts(POSTGRES_PORT)
+                    .withReuse(true)
                     .waitingFor(new LogMessageWaitStrategy()
                             .withRegEx(".*database system is ready to accept connections.*\\s")
                             .withTimes(2)
                             .withStartupTimeout(STARTUP_TIMEOUT));
 
     protected static final GenericContainer<?> REDIS =
-            new GenericContainer<>(REDIS_IMAGE).withExposedPorts(REDIS_PORT);
+            new GenericContainer<>(REDIS_IMAGE)
+                    .withExposedPorts(REDIS_PORT)
+                    .withReuse(true);
 
     static {
         POSTGRES.start();
