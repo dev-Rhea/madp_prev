@@ -50,11 +50,16 @@ WHERE b.is_active = true
 ORDER BY b.child_item_id
 LIMIT 30;
 
--- 4) MRP가 실제로 결과를 낼 조건인지 — 재고 0인 품목
+-- 4) MRP가 실제로 결과를 낼 조건인지 — 재고 0인 행
 --    기대: 전체의 20% 내외. 재고가 넉넉하면 순소요량이 전부 0이 되어 결과가 비어버린다
+--
+--    NULLIF로 감싼 이유 - 적재가 안 된 상태에서 이 스크립트를 돌리면 COUNT(*)가 0이라
+--    division by zero로 죽는다. ON_ERROR_STOP과 겹치면 뒤의 5~7번이 아예 실행되지
+--    않아서, "데이터가 없다"는 사실 대신 엉뚱한 오류만 보게 된다
 SELECT COUNT(*) FILTER (WHERE on_hand_qty = 0) AS zero_stock,
        COUNT(*)                                 AS total,
-       ROUND(100.0 * COUNT(*) FILTER (WHERE on_hand_qty = 0) / COUNT(*), 1) AS pct
+       ROUND(100.0 * COUNT(*) FILTER (WHERE on_hand_qty = 0)
+             / NULLIF(COUNT(*), 0), 1)          AS pct
 FROM scm_db.inventory;
 
 -- 5) 예외 경로가 실제로 발생할 데이터인지
