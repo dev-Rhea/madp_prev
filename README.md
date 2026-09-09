@@ -65,7 +65,7 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 
 | 항목 | 상태 |
 |---|---|
-| 성능 수치 (Before/After) | 미측정. 측정 도구와 절차는 [`scripts/`](scripts/README.md)에 준비됨 |
+| 성능 수치 (Before/After) | **인덱스만 측정됨** — [perf-report 3장](docs/perf-report.md). 배치·캐시는 앱 빌드가 있어야 한다 |
 | Flyway V1~V5 | **적용은 실증됨** — PostgreSQL 16.15에서 V1~V5 전부 SUCCESS(`81e4c1f`). `SchemaMigrationTest` 자체는 Docker가 있어야 돈다 |
 | 위험도 SQL ↔ Java 대조 | **테스트는 작성됨** (`SupplyRiskSqlConsistencyTest`). 위와 같음 |
 | 시퀀스 할당 규칙 | **테스트는 작성됨** (`SequenceAllocationTest`). 위와 같음 |

@@ -179,7 +179,7 @@ MRP assembly (100 items):
 # 인덱스 · 캐시 측정 (8/28)
 
 ```bash
-psql -d madp -v plan=1 -v item=1001 -f scripts/explain-queries.sql
+psql -h localhost -p 55432 -U madp -d madp -v plan=1 -v item=94248 \n     -f scripts/explain-queries.sql
 ./scripts/cache-hit-rate.sh
 ./scripts/cache-hit-rate.sh --reset-hint    # Cold/Warm 재측정 절차
 ```

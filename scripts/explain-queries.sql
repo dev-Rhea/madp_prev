@@ -1,6 +1,14 @@
 -- 인덱스 Before/After 측정.
 --
---   psql -d madp -v plan=1 -v item=1001 -f scripts/explain-queries.sql
+--   psql -d madp -v plan=1 -v item=94248 -f scripts/explain-queries.sql
+--
+-- ── item 은 상위가 있는 품목이어야 한다 ────────────────────────────────────
+-- 역전개는 :item 의 부모를 찾는다. 완제품을 넣으면 부모가 없어 rows=0 이 되고,
+-- 계획은 초록인데 아무것도 재지 않은 상태가 된다. 기본값이던 1001 이 그랬다 --
+-- 시드의 1..2000 은 레벨 0(FERT)이라 부모가 없다. 아래로 확인하고 고른다.
+--
+--   SELECT child_item_id, count(*) FROM master_db.bom WHERE is_active
+--   GROUP BY 1 ORDER BY 2 DESC LIMIT 5;
 --
 -- ── 순서를 지킨다 ──────────────────────────────────────────────────────────
 --   1. ANALYZE            통계가 낡으면 플래너가 엉뚱한 계획을 고른다
