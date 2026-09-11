@@ -26,7 +26,7 @@ import java.util.Optional;
 public class MasterRepositoryAdapters {
 
     @Bean
-    public MasterRepositories.Plants plants(MasterJpaRepositories.PlantJpa jpa) {
+    public MasterRepositories.Plants plants(PlantJpaRepository jpa) {
         return new MasterRepositories.Plants() {
             @Override
             public Plant save(Plant plant) {
@@ -53,7 +53,7 @@ public class MasterRepositoryAdapters {
     }
 
     @Bean
-    public MasterRepositories.Lines lines(MasterJpaRepositories.LineJpa jpa) {
+    public MasterRepositories.Lines lines(LineJpaRepository jpa) {
         return new MasterRepositories.Lines() {
             @Override
             public Line save(Line line) {
@@ -87,7 +87,7 @@ public class MasterRepositoryAdapters {
     }
 
     @Bean
-    public MasterRepositories.Variants variants(MasterJpaRepositories.VariantJpa jpa) {
+    public MasterRepositories.Variants variants(VariantJpaRepository jpa) {
         return new MasterRepositories.Variants() {
             @Override
             public Variant save(Variant variant) {
@@ -123,7 +123,7 @@ public class MasterRepositoryAdapters {
     }
 
     @Bean
-    public MasterRepositories.Warehouses warehouses(MasterJpaRepositories.WarehouseJpa jpa) {
+    public MasterRepositories.Warehouses warehouses(WarehouseJpaRepository jpa) {
         return new MasterRepositories.Warehouses() {
             @Override
             public Warehouse save(Warehouse warehouse) {
@@ -150,7 +150,7 @@ public class MasterRepositoryAdapters {
     }
 
     @Bean
-    public MasterRepositories.SalesChannels salesChannels(MasterJpaRepositories.SalesChannelJpa jpa) {
+    public MasterRepositories.SalesChannels salesChannels(SalesChannelJpaRepository jpa) {
         return new MasterRepositories.SalesChannels() {
             @Override
             public SalesChannel save(SalesChannel channel) {
