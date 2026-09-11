@@ -112,7 +112,9 @@ VALUES (1, 3002, DATE '2026-09-07', 200, 'PO', 'DEMO-PO-1',
 ON CONFLICT (receipt_id) DO NOTHING;
 
 -- ── LLC 재계산 표시 ───────────────────────────────────────────────────────
--- BOM을 새로 넣었으므로 dirty를 세운다. MRP가 시작할 때 알아서 재계산한다
+-- 이미 LLC를 계산한 DB에 다시 넣을 때를 위한 것이다. 새 DB에는 LLC 행이 없어 이
+-- UPDATE는 0행을 바꾼다 — 예전에는 그래서 재계산이 안 일어나고 MRP가 완제품 아래를
+-- 전개하지 못했다. 지금은 MRP가 "BOM에 있는데 LLC가 없는 품목"을 보고 재계산한다
 UPDATE scm_db.item_llc SET is_dirty = true;
 
 COMMIT;

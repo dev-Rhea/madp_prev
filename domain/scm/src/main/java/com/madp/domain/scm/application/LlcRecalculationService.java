@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Low-Level Code 영속화. <b>준비 기간의 {@link LowLevelCodeCalculator}가 여기서 DB에 연결된다.</b>
@@ -92,14 +93,34 @@ public class LlcRecalculationService {
      * @throws BusinessException 재계산 필요 (ERR_SC_063)
      */
     public void requireClean() {
-        if (itemLlcRepository.existsDirty()) {
+        if (needsRecalculation()) {
             throw new BusinessException(ErrorCode.ERR_SC_063)
                     .with("reason", "BOM changed since the last LLC calculation");
         }
     }
 
+    /**
+     * 재계산이 필요한가.
+     *
+     * <p><b>dirty 표시만 보면 안 된다.</b> dirty는 BOM API를 거친 변경만 남긴다. 한 번도
+     * 계산한 적이 없는 DB, SQL로 BOM을 적재한 DB에는 LLC 행이 아예 없고, 따라서 dirty도
+     * 없다. 그 상태로 MRP가 돌면 {@code MrpInput.levelOf()}가 모든 품목을 레벨 0으로 보고,
+     * 엔진은 레벨 0의 처리 목록을 먼저 확정하므로 <b>완제품 아래가 통째로 전개되지 않는다.</b>
+     *
+     * <p>새 DB에 데모 시드를 넣고 MRP를 돌렸을 때 실제로 이렇게 됐다. 시드의
+     * {@code UPDATE item_llc SET is_dirty = true}는 빈 테이블에서 0행을 바꿨고, 결과 저장이
+     * Pegging 노드에 대응하는 줄이 없다며 멈췄다. 저장이 엄격하지 않았다면 FG-A 한 줄짜리
+     * 결과가 조용히 남았을 것이다 — README가 LLC로 막는다고 적은 바로 그 증상이다.
+     *
+     * <p>그래서 BOM에 등장하는데 LLC가 없는 품목이 하나라도 있으면 낡은 것으로 본다.
+     * 조회 둘이 늘지만 MRP는 어차피 같은 것을 곧 전부 읽는다.
+     */
     public boolean needsRecalculation() {
-        return itemLlcRepository.existsDirty();
+        if (itemLlcRepository.existsDirty()) {
+            return true;
+        }
+        Set<Long> calculated = itemLlcRepository.findAllLevels().keySet();
+        return !calculated.containsAll(bomQueryPort.findAllItemIdsInBom());
     }
 
     /** 품목 ID → LLC. MRP가 레벨 순 처리 순서를 잡을 때 쓴다. */
