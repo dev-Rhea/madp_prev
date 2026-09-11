@@ -3,6 +3,7 @@ package com.madp.domain.scm.batch;
 import com.madp.domain.scm.application.LlcRecalculationService;
 import com.madp.domain.scm.application.MrpOrchestrator;
 import com.madp.domain.scm.domain.repository.MrpLock;
+import com.madp.domain.scm.domain.repository.MrpPlanRepository;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
@@ -11,6 +12,8 @@ import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
+
+import java.time.Clock;
 
 /**
  * {@code mrpCalculateJob} 구성.
@@ -47,10 +50,13 @@ public class MrpJobConfig {
     @Bean
     public Job mrpCalculateJob(JobRepository jobRepository,
                                Step llcRecalculateStep,
-                               Step mrpCalculateStep) {
+                               Step mrpCalculateStep,
+                               MrpPlanRepository mrpPlanRepository,
+                               Clock clock) {
         return new JobBuilder(MrpJobParameters.JOB_NAME, jobRepository)
                 // RunIdIncrementer를 쓰지 않는다 — 회차 ID가 곧 JobInstance 식별자이며,
                 // run.id를 올리면 재시작이라는 개념이 사라진다
+                .listener(new MrpPlanClosingListener(mrpPlanRepository, clock))
                 .start(llcRecalculateStep)
                 .next(mrpCalculateStep)
                 .build();

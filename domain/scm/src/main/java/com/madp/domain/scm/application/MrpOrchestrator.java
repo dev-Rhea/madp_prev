@@ -130,14 +130,9 @@ public class MrpOrchestrator {
 
         MrpPlan plan = resolvePlan(command);
 
-        try {
-            return execute(plan, anchor, command);
-        } catch (RuntimeException e) {
-            // 실패한 회차도 흔적을 남긴다. 조용히 사라지면 왜 결과가 없는지 알 수 없다
-            plan.fail(Instant.now(clock));
-            mrpPlanRepository.save(plan);
-            throw e;
-        }
+        // 실패한 회차를 FAILED로 닫는 것은 여기가 아니라 MrpPlanClosingListener다.
+        // 여기서 잡아 저장하고 다시 던지면 그 저장까지 이 트랜잭션과 함께 롤백된다
+        return execute(plan, anchor, command);
     }
 
     /**
