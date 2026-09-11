@@ -73,7 +73,7 @@ class MrpResultWriterTest {
                                 String gross, String net, String orderQty,
                                 LocalDate release, List<MrpExceptionCode> codes) {
         return new MrpLine(itemId, code, "ROH", llc, requireDate,
-                bd(gross), bd(gross), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                bd(gross), bd(gross), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 bd(net), LotSizingPolicy.L4L, null, bd(orderQty),
                 release, release == null ? null : OrderType.WO, 5, codes);
     }
@@ -111,7 +111,7 @@ class MrpResultWriterTest {
         @DisplayName("skip된 줄도 남긴다 — 계산 못 한 것과 필요 없는 것은 다르다")
         void keepsSkippedLines() {
             MrpLine skipped = new MrpLine(FG_A, null, null, 0, SEP_15,
-                    bd("100"), bd("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                    bd("100"), bd("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                     bd("100"), null, null, BigDecimal.ZERO, null, null, null,
                     List.of(MrpExceptionCode.ERR_SC_904));
 
@@ -128,7 +128,7 @@ class MrpResultWriterTest {
         @DisplayName("계산 정밀도(6)를 저장 정밀도(3)로 줄인다")
         void reducesScale() {
             MrpLine precise = new MrpLine(FG_A, "FG-A", "FERT", 0, SEP_15,
-                    bd("100.1234565"), bd("100.1234565"), BigDecimal.ZERO, BigDecimal.ZERO,
+                    bd("100.1234565"), bd("100.1234565"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                     BigDecimal.ZERO, bd("100.1234565"), LotSizingPolicy.L4L, null, bd("101"),
                     SEP_10, OrderType.WO, 5, List.of());
 

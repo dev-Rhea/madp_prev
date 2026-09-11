@@ -7,7 +7,7 @@ import java.util.Objects;
  * 순소요량 산출 — 「날짜·수량 계산 규칙」 계산 순서 3·4단계.
  *
  * <pre>
- *   3. 순소요량  = 스크랩반영 총소요 − 현재고 − 입고예정 + 안전재고   [scale 6]
+ *   3. 순소요량  = 스크랩반영 총소요 − 가용재고 − 입고예정 + 안전재고   [scale 6]
  *   4. 음수 절단 = max(순소요량, 0)
  * </pre>
  *
@@ -33,8 +33,10 @@ public final class NetRequirementCalculator {
     /**
      * @param itemId              품목 ID. 오류 메시지 추적용
      * @param grossRequirement    스크랩까지 반영된 총소요량
-     * @param onHand              현재고. null이면 0. <b>음수면 ERR_SC_041로 배치를 중단한다</b>
-     * @param scheduledReceipts   입고예정. null이면 0
+     * @param onHand              이 버킷 시작 시점의 가용재고. 품목의 첫 버킷이면 현재고이고,
+     *                            이후는 앞 버킷에서 넘어온 값이다. null이면 0.
+     *                            <b>음수면 ERR_SC_041로 배치를 중단한다</b>
+     * @param scheduledReceipts   이 버킷 구간에 도착하는 입고예정. null이면 0
      * @param safetyStock         안전재고. null이면 0
      * @return 순소요량 (0 이상, scale 6)
      */

@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +43,16 @@ import java.util.Objects;
  *
  * <p><b>순소요가 0이면 하위로 내려가지 않는다.</b> 재고로 충당되어 만들 필요가 없으니
  * 부품도 필요 없다. 이것이 MRP가 재고를 반영하는 방식이다.
+ *
+ * <h2>재고는 버킷을 따라 이월된다</h2>
+ * 같은 품목의 버킷은 소요일 순으로 계산하고, 앞 버킷에서 쓰고 남은 재고 — 로트 반올림
+ * 잉여 포함 — 를 다음 버킷이 넘겨받는다. 현재고와 입고예정은 한 번만 쓰이고, 안전재고는
+ * 한 번만 확보된다.
+ *
+ * <p>예전에는 버킷마다 현재고를 새로 뺐다. 실제 데이터로 돌렸을 때 재고 300이 버킷 6개에서
+ * 6번 쓰였다. 재고가 넉넉한 품목은 더 나쁘다 — 재고 10,000에 하루 1,000씩 30일이면
+ * 매 버킷 순소요가 0이라 <b>20,000개가 모자라는데 발주가 한 건도 나오지 않는다.</b>
+ * 테스트가 전부 소요일 하나짜리여서 드러나지 않았다.
  *
  * <p><b>하위 소요일은 상위의 소요일이 아니라 발주 착수일이다.</b> 완제품이 9/15에
  * 필요하고 리드타임이 3가동일이면 9/10에 생산을 시작하므로, 부품은 9/10에 있어야 한다.
@@ -77,6 +88,8 @@ public final class MrpEngine {
         PeggingRecorder pegging = new PeggingRecorder(policy);
         Map<MrpDemand.Key, MrpDemand> pending = new LinkedHashMap<>(input.topLevelDemands());
         List<MrpLine> lines = new ArrayList<>();
+        // 품목별 직전 줄. 다음 버킷의 예상 가용재고와 입고 구간이 여기서 나온다
+        Map<Long, MrpLine> previousByItem = new HashMap<>();
 
         recordDemandOrigins(input, pegging);
 
@@ -86,8 +99,10 @@ public final class MrpEngine {
 
             for (MrpDemand.Key key : atLevel) {
                 MrpDemand demand = pending.get(key);
-                MrpLine line = calculateLine(key, demand, input, today, level);
+                MrpLine line = calculateLine(key, demand, input, today, level,
+                        previousByItem.get(key.itemId()));
                 lines.add(line);
+                previousByItem.put(key.itemId(), line);
 
                 if (line.requiresOrder() && !line.isSkipped()) {
                     explode(line, input, pending, pegging);
@@ -126,23 +141,35 @@ public final class MrpEngine {
                 .toList();
     }
 
+    /**
+     * 한 버킷을 계산한다.
+     *
+     * <p><b>재고를 이월한다.</b> 같은 품목의 버킷은 한 레벨 안에서 소요일 순으로 연달아
+     * 처리된다 — {@link #keysAtLevel}이 품목 → 소요일로 정렬하고, LLC 덕분에 한 품목의 소요는
+     * 그 레벨에 오기 전에 전부 모여 있다. 그래서 직전 버킷의 줄이 곧 이 버킷의 출발점이다.
+     *
+     * @param previous 같은 품목의 직전 버킷. 첫 버킷이면 null
+     */
     private MrpLine calculateLine(MrpDemand.Key key, MrpDemand demand, MrpInput input,
-                                  LocalDate today, int level) {
+                                  LocalDate today, int level, MrpLine previous) {
 
         ItemInfo item = input.item(key.itemId());
         List<MrpExceptionCode> exceptions = new ArrayList<>(2);
 
         BigDecimal onHand = input.onHand(key.itemId());
-        BigDecimal scheduledReceipt = input.scheduledReceipt(key.itemId(), key.requireDate());
+        BigDecimal projectedOnHand = previous == null ? onHand : previous.projectedOnHandAfter();
+        BigDecimal scheduledReceipt = input.scheduledReceipt(key.itemId(),
+                previous == null ? null : previous.requireDate(), key.requireDate());
         BigDecimal safetyStock = item == null ? BigDecimal.ZERO : orZero(item.safetyStock());
 
         BigDecimal net = netCalculator.netRequirement(
-                key.itemId(), demand.scrapAdjusted(), onHand, scheduledReceipt, safetyStock);
+                key.itemId(), demand.scrapAdjusted(), projectedOnHand, scheduledReceipt,
+                safetyStock);
 
         if (item == null) {
             // 품목 기준정보가 없으면 Lot Sizing도 리드타임도 알 수 없다
             exceptions.add(MrpExceptionCode.ERR_SC_904);
-            return skippedLine(key, demand, onHand, scheduledReceipt, safetyStock,
+            return skippedLine(key, demand, onHand, projectedOnHand, scheduledReceipt, safetyStock,
                     net, level, null, null, exceptions);
         }
 
@@ -158,7 +185,8 @@ public final class MrpEngine {
 
         return new MrpLine(
                 key.itemId(), item.itemCode(), item.itemType(), level, key.requireDate(),
-                demand.gross(), demand.scrapAdjusted(), onHand, scheduledReceipt, safetyStock,
+                demand.gross(), demand.scrapAdjusted(), onHand, projectedOnHand,
+                scheduledReceipt, safetyStock,
                 net, item.lotSizingPolicy(), item.lotSize(), plannedOrderQty,
                 offset.orderReleaseDate(), orderType, item.leadTimeDays(),
                 List.copyOf(exceptions));
@@ -194,12 +222,14 @@ public final class MrpEngine {
     }
 
     private MrpLine skippedLine(MrpDemand.Key key, MrpDemand demand, BigDecimal onHand,
+                                BigDecimal projectedOnHand,
                                 BigDecimal scheduledReceipt, BigDecimal safetyStock,
                                 BigDecimal net, int level, String itemCode, String itemType,
                                 List<MrpExceptionCode> exceptions) {
         return new MrpLine(
                 key.itemId(), itemCode, itemType, level, key.requireDate(),
-                demand.gross(), demand.scrapAdjusted(), onHand, scheduledReceipt, safetyStock,
+                demand.gross(), demand.scrapAdjusted(), onHand, projectedOnHand,
+                scheduledReceipt, safetyStock,
                 net, null, null, BigDecimal.ZERO, null, null, null, List.copyOf(exceptions));
     }
 

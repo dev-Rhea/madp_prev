@@ -84,12 +84,12 @@ public class MrpBulkInsert {
             INSERT INTO scm_db.mrp_result (
                 mrp_result_id, mrp_plan_id, item_id, item_code, item_type,
                 low_level_code, require_date,
-                gross_requirement, scrap_adjusted, on_hand, scheduled_receipt,
-                safety_stock, net_requirement,
+                gross_requirement, scrap_adjusted, on_hand, projected_on_hand,
+                scheduled_receipt, safety_stock, net_requirement,
                 lot_sizing_policy, lot_size, planned_order_qty,
                 order_release_date, order_type, lead_time_days, risk_level,
                 created_at, created_by, updated_at, updated_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                       now(), 'SYSTEM', now(), 'SYSTEM')
             """;
 
@@ -143,6 +143,7 @@ public class MrpBulkInsert {
             ps.setBigDecimal(i++, row.getGrossRequirement());
             ps.setBigDecimal(i++, row.getScrapAdjusted());
             ps.setBigDecimal(i++, row.getOnHand());
+            ps.setBigDecimal(i++, row.getProjectedOnHand());
             ps.setBigDecimal(i++, row.getScheduledReceipt());
             ps.setBigDecimal(i++, row.getSafetyStock());
             ps.setBigDecimal(i++, row.getNetRequirement());

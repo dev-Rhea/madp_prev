@@ -57,15 +57,15 @@ class SupplyRiskSqlConsistencyTest extends IntegrationTestSupport {
             INSERT INTO scm_db.mrp_result (
                 mrp_result_id, mrp_plan_id, item_id, item_code, item_type,
                 low_level_code, require_date,
-                gross_requirement, scrap_adjusted, on_hand, scheduled_receipt,
-                safety_stock, net_requirement, planned_order_qty,
+                gross_requirement, scrap_adjusted, on_hand, projected_on_hand,
+                scheduled_receipt, safety_stock, net_requirement, planned_order_qty,
                 order_release_date, order_type, lead_time_days, risk_level,
                 created_at, created_by, updated_at, updated_by
             ) VALUES (
                 ?, ?, ?, ?, 'RAW',
                 1, ?,
                 100, 100, ?, 0,
-                ?, 100, 100,
+                0, ?, 100, 100,
                 ?, 'PO', 7, ?,
                 now(), 'TEST', now(), 'TEST')
             """;

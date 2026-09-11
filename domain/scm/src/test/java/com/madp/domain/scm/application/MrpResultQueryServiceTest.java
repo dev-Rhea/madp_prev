@@ -80,8 +80,8 @@ class MrpResultQueryServiceTest {
     private static MrpResult result(long id, long itemId, String code, String type,
                                     LocalDate requireDate) {
         MrpLine line = new MrpLine(itemId, code, type, 0, requireDate,
-                bd("100"), bd("102"), bd("10"), bd("5"), bd("3"),
-                bd("90"), LotSizingPolicy.FOQ, bd("50"), bd("100"),
+                bd("100"), bd("102"), bd("10"), bd("4"), bd("5"), bd("3"),
+                bd("96"), LotSizingPolicy.FOQ, bd("50"), bd("100"),
                 requireDate.minusDays(5), OrderType.PO, 5, List.of());
 
         MrpResult row = MrpResult.of(PLAN_ID, line, RiskLevel.MEDIUM, 3);
@@ -249,9 +249,10 @@ class MrpResultQueryServiceTest {
             assertThat(detail.calculation().grossRequirement()).isEqualByComparingTo("100");
             assertThat(detail.calculation().scrapAdjusted()).isEqualByComparingTo("102");
             assertThat(detail.calculation().onHand()).isEqualByComparingTo("10");
+            assertThat(detail.calculation().projectedOnHand()).isEqualByComparingTo("4");
             assertThat(detail.calculation().scheduledReceipt()).isEqualByComparingTo("5");
             assertThat(detail.calculation().safetyStock()).isEqualByComparingTo("3");
-            assertThat(detail.calculation().netRequirement()).isEqualByComparingTo("90");
+            assertThat(detail.calculation().netRequirement()).isEqualByComparingTo("96");
             assertThat(detail.calculation().lotSizingPolicy()).isEqualTo(LotSizingPolicy.FOQ);
             assertThat(detail.calculation().lotSize()).isEqualByComparingTo("50");
             assertThat(detail.calculation().plannedOrderQty()).isEqualByComparingTo("100");
@@ -259,15 +260,16 @@ class MrpResultQueryServiceTest {
         }
 
         @Test
-        @DisplayName("식이 실제로 맞아떨어진다")
+        @DisplayName("식이 실제로 맞아떨어진다 — 현재고가 아니라 넘겨받은 가용재고로")
         void formulaChecksOut() {
             repository.results.add(
                     result(1L, RM_BOLT, "RM-BOLT", "ROH", LocalDate.of(2026, 9, 15)));
 
             var calc = service.findResult(1L).calculation();
 
+            // 픽스처는 현재고(10)와 가용재고(4)를 일부러 다르게 둔다. onHand로 빼면 90이 되어 틀린다
             assertThat(calc.scrapAdjusted()
-                    .subtract(calc.onHand())
+                    .subtract(calc.projectedOnHand())
                     .subtract(calc.scheduledReceipt())
                     .add(calc.safetyStock()))
                     .isEqualByComparingTo(calc.netRequirement());

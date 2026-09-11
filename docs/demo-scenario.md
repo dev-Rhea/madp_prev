@@ -133,7 +133,14 @@ curl "$API/mrp/results/7001" | jq '.data.calculation'
 > "순소요량만 저장하면 MRP가 블랙박스가 됩니다. 총소요·스크랩반영·재고·입고예정·안전재고를
 > 전부 컬럼으로 남겨서 **이 한 줄만 보고 검산이 됩니다.**"
 
-화면에서 직접 뺄셈해 보인다: `scrapAdjusted − onHand − scheduledReceipt + safetyStock = netRequirement`
+화면에서 직접 뺄셈해 보인다: `scrapAdjusted − projectedOnHand − scheduledReceipt + safetyStock = netRequirement`
+
+**`onHand`가 아니라 `projectedOnHand`로 뺀다.** 재고는 소요일을 따라 이월되므로 두 번째
+소요일부터는 두 값이 다르다 — `onHand`는 회차 시작 시점의 현재고이고, `projectedOnHand`는
+앞 소요일이 쓰고 남긴(로트 잉여 포함) 재고다. `onHand`로 빼면 화면에서 숫자가 안 맞는다.
+
+> "재고 300이 첫날 한 번 쓰이고, 남은 것이 다음 날로 넘어갑니다. 날마다 300을 새로 빼면
+> 같은 재고를 여섯 번 쓰는 셈입니다 — 실제로 그렇게 짜여 있던 것을 돌려보고 잡았습니다."
 
 ---
 

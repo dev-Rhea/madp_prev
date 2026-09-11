@@ -97,11 +97,23 @@ public final class MrpInput {
         return onHandByItem.getOrDefault(itemId, BigDecimal.ZERO);
     }
 
-    /** 소요일 <b>이전</b>에 도착하는 입고예정 합계. 당일 도착은 늦으므로 제외된다. */
-    BigDecimal scheduledReceipt(long itemId, LocalDate requireDate) {
+    /**
+     * 한 버킷에 들어오는 입고예정 합계 — {@code [from, requireDate)}.
+     *
+     * <p>소요일 당일 도착은 늦으므로 그 버킷에서 빠지고 다음 버킷으로 간다. 그래서 구간의
+     * 시작은 <b>앞 버킷의 소요일을 포함</b>한다.
+     *
+     * <p><b>누계가 아니라 구간이다.</b> 예전에는 "소요일 이전 도착 전부"를 버킷마다 새로
+     * 더해서, 한 번 들어오는 입고가 그 뒤 모든 버킷에서 또 차감됐다. 앞 버킷에서 쓰고 남은
+     * 것은 예상 가용재고로 넘어가므로 여기서 다시 셀 필요가 없다.
+     *
+     * @param from 품목의 첫 버킷이면 null — 과거 도착분까지 전부 포함한다
+     */
+    BigDecimal scheduledReceipt(long itemId, LocalDate from, LocalDate requireDate) {
         BigDecimal total = BigDecimal.ZERO;
         for (DatedQty receipt : receiptsByItem.getOrDefault(itemId, List.of())) {
-            if (receipt.date().isBefore(requireDate)) {
+            boolean afterPrevious = from == null || !receipt.date().isBefore(from);
+            if (afterPrevious && receipt.date().isBefore(requireDate)) {
                 total = total.add(receipt.qty());
             }
         }

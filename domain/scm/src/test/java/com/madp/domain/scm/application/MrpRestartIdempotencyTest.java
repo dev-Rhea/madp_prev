@@ -75,7 +75,7 @@ class MrpRestartIdempotencyTest {
     private static MrpLine line(long itemId, String code, int llc, LocalDate requireDate,
                                 LocalDate release, List<MrpExceptionCode> codes) {
         return new MrpLine(itemId, code, "ROH", llc, requireDate,
-                bd("100"), bd("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                bd("100"), bd("100"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                 bd("100"), LotSizingPolicy.L4L, null, bd("100"),
                 release, OrderType.WO, 5, codes);
     }

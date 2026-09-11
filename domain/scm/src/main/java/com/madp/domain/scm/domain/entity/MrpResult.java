@@ -27,10 +27,14 @@ import java.time.LocalDate;
  * 이 행 하나만 보고 아래 식이 검산되어야 한다.
  *
  * <pre>
- *   net_requirement  = scrap_adjusted − on_hand − scheduled_receipt + safety_stock   (음수는 0)
+ *   net_requirement  = scrap_adjusted − projected_on_hand − scheduled_receipt + safety_stock   (음수는 0)
  *   planned_order_qty = LotSizing(net) → MOQ → 배수 → 정수 보정
  *   order_release_date = require_date − lead_time                (WO 가동일 / PO 달력일)
  * </pre>
+ *
+ * <p>{@code on_hand}는 회차 시작 시점의 현재고로 모든 행이 같고, 위험도가 안전재고 미달을
+ * 판정할 때 쓴다. 순소요에 들어가는 것은 {@code projected_on_hand} — 앞 버킷에서 넘어온
+ * 예상 가용재고다. {@code scheduled_receipt}는 이 버킷 구간의 입고이며 누계가 아니다.
  *
  * <p><b>{@code risk_level}은 계산 시점에 확정해 저장한다.</b> 조회할 때마다 오늘 날짜로
  * 다시 판정하면 같은 회차의 결과가 날이 갈수록 바뀐다. 회차 비교가 성립하려면 그 회차를
@@ -117,6 +121,9 @@ public class MrpResult extends BaseTimeEntity {
     @Column(name = "on_hand", nullable = false, precision = 15, scale = 3)
     private BigDecimal onHand;
 
+    @Column(name = "projected_on_hand", nullable = false, precision = 15, scale = 3)
+    private BigDecimal projectedOnHand;
+
     @Column(name = "scheduled_receipt", nullable = false, precision = 15, scale = 3)
     private BigDecimal scheduledReceipt;
 
@@ -167,6 +174,7 @@ public class MrpResult extends BaseTimeEntity {
         this.grossRequirement = stored(line.grossRequirement(), scale);
         this.scrapAdjusted = stored(line.scrapAdjusted(), scale);
         this.onHand = stored(line.onHand(), scale);
+        this.projectedOnHand = stored(line.projectedOnHand(), scale);
         this.scheduledReceipt = stored(line.scheduledReceipt(), scale);
         this.safetyStock = stored(line.safetyStock(), scale);
         this.netRequirement = stored(line.netRequirement(), scale);
@@ -272,6 +280,10 @@ public class MrpResult extends BaseTimeEntity {
 
     public BigDecimal getOnHand() {
         return onHand;
+    }
+
+    public BigDecimal getProjectedOnHand() {
+        return projectedOnHand;
     }
 
     public BigDecimal getScheduledReceipt() {

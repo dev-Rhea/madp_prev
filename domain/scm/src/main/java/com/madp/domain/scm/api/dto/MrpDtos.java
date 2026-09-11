@@ -88,13 +88,18 @@ public final class MrpDtos {
      * 순소요량이 어떤 값들로 나왔는지.
      *
      * <pre>
-     *   netRequirement = scrapAdjusted − onHand − scheduledReceipt + safetyStock   (음수는 0)
+     *   netRequirement = scrapAdjusted − projectedOnHand − scheduledReceipt + safetyStock   (음수는 0)
      * </pre>
+     *
+     * <p>{@code onHand}는 회차 시작 시점의 현재고, {@code projectedOnHand}는 앞 버킷에서
+     * 넘어온 예상 가용재고다. 계획자가 "재고가 있는데 왜 발주가 나왔나"를 물으면 둘의
+     * 차이가 답이다 — 앞 버킷이 이미 썼거나, 반대로 앞 버킷의 로트 잉여가 더해졌다.
      */
     public record Calculation(
             BigDecimal grossRequirement,
             BigDecimal scrapAdjusted,
             BigDecimal onHand,
+            BigDecimal projectedOnHand,
             BigDecimal scheduledReceipt,
             BigDecimal safetyStock,
             BigDecimal netRequirement,
@@ -105,7 +110,8 @@ public final class MrpDtos {
         public static Calculation from(MrpResult row) {
             return new Calculation(
                     row.getGrossRequirement(), row.getScrapAdjusted(), row.getOnHand(),
-                    row.getScheduledReceipt(), row.getSafetyStock(), row.getNetRequirement(),
+                    row.getProjectedOnHand(), row.getScheduledReceipt(), row.getSafetyStock(),
+                    row.getNetRequirement(),
                     row.getLotSizingPolicy(), row.getLotSize(), row.getPlannedOrderQty());
         }
     }

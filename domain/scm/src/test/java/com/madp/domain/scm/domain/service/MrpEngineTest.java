@@ -298,6 +298,192 @@ class MrpEngineTest {
         }
     }
 
+    /**
+     * 버킷이 여러 개일 때. <b>위의 재고 반영 테스트는 전부 소요일 하나짜리라</b> 재고가 버킷마다
+     * 다시 쓰이던 결함을 잡지 못했다. 여기서는 전부 같은 품목에 소요일을 여러 개 준다.
+     */
+    @Nested
+    @DisplayName("재고 이월 — 버킷이 여러 개일 때")
+    class Carry {
+
+        private static final LocalDate SEP_16 = SEP_15.plusDays(1);
+        private static final LocalDate SEP_17 = SEP_15.plusDays(2);
+        private static final LocalDate SEP_18 = SEP_15.plusDays(3);
+
+        private static ItemInfo fixedLot(long id, String lotSize) {
+            return new ItemInfo(id, "FG-A", "FG-A", "FERT", "EA", 1L, 1,
+                    LotSizingPolicy.FOQ, bd(lotSize), null, null, null, BigDecimal.ZERO,
+                    null, false);
+        }
+
+        /** FG-A 하나, 하위 없음. 9/15~9/18 매일 {@code qty}씩. */
+        private MrpInput.Builder fourDays(ItemInfo item, String qty) {
+            return MrpInput.builder()
+                    .items(List.of(item))
+                    .levels(Map.of(FG_A, 0))
+                    .addTopLevelDemand(FG_A, SEP_15, bd(qty))
+                    .addTopLevelDemand(FG_A, SEP_16, bd(qty))
+                    .addTopLevelDemand(FG_A, SEP_17, bd(qty))
+                    .addTopLevelDemand(FG_A, SEP_18, bd(qty));
+        }
+
+        private static List<MrpLine> linesOf(MrpCalculation result, long itemId) {
+            return result.lines().stream()
+                    .filter(l -> l.itemId() == itemId)
+                    .sorted(java.util.Comparator.comparing(MrpLine::requireDate))
+                    .toList();
+        }
+
+        private static BigDecimal totalOrdered(List<MrpLine> lines) {
+            return lines.stream().map(MrpLine::plannedOrderQty)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+
+        @Test
+        @DisplayName("★ 재고가 넉넉하면 앞 버킷부터 쓰고, 다 쓴 뒤에야 발주한다")
+        void stockIsConsumedBeforeOrdering() {
+            MrpInput input = fourDays(item(FG_A, "FG-A", "FERT", 1, BigDecimal.ZERO), "100")
+                    .onHand(FG_A, bd("250"))
+                    .build();
+
+            List<MrpLine> lines = linesOf(engine().run(input, TODAY), FG_A);
+
+            assertThat(lines).extracting(MrpLine::netRequirement)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactly(bd("0"), bd("0"), bd("50"), bd("100"));
+            assertThat(totalOrdered(lines))
+                    .as("소요 400 − 재고 250. 버킷마다 재고를 새로 빼면 매번 0이 나와 한 건도 발주하지 않는다")
+                    .isEqualByComparingTo("150");
+        }
+
+        @Test
+        @DisplayName("다음 버킷은 앞 버킷이 쓰고 남은 재고에서 출발한다")
+        void projectedStockCarriesForward() {
+            MrpInput input = fourDays(item(FG_A, "FG-A", "FERT", 1, BigDecimal.ZERO), "100")
+                    .onHand(FG_A, bd("250"))
+                    .build();
+
+            List<MrpLine> lines = linesOf(engine().run(input, TODAY), FG_A);
+
+            assertThat(lines).extracting(MrpLine::projectedOnHand)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactly(bd("250"), bd("150"), bd("50"), bd("0"));
+        }
+
+        @Test
+        @DisplayName("현재고는 모든 버킷에서 같다 — 위험도의 안전재고 판정은 실물로 한다")
+        void onHandStaysPhysical() {
+            MrpInput input = fourDays(item(FG_A, "FG-A", "FERT", 1, BigDecimal.ZERO), "100")
+                    .onHand(FG_A, bd("250"))
+                    .build();
+
+            assertThat(linesOf(engine().run(input, TODAY), FG_A))
+                    .extracting(MrpLine::onHand)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsOnly(bd("250"));
+        }
+
+        @Test
+        @DisplayName("★ 로트 반올림 잉여는 다음 버킷으로 넘어간다")
+        void lotRemainderCoversLaterBuckets() {
+            List<MrpLine> lines = linesOf(
+                    engine().run(fourDays(fixedLot(FG_A, "500"), "100").build(), TODAY), FG_A);
+
+            assertThat(lines).extracting(MrpLine::plannedOrderQty)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactly(bd("500"), bd("0"), bd("0"), bd("0"));
+            assertThat(totalOrdered(lines))
+                    .as("400이 필요하고 로트가 500이면 한 번이면 된다. 잉여를 버리면 2,000을 산다")
+                    .isEqualByComparingTo("500");
+        }
+
+        @Test
+        @DisplayName("안전재고는 한 번만 확보한다")
+        void safetyStockIsBuiltOnce() {
+            List<MrpLine> lines = linesOf(engine().run(
+                    fourDays(item(FG_A, "FG-A", "FERT", 1, bd("50")), "100").build(), TODAY), FG_A);
+
+            assertThat(lines).extracting(MrpLine::netRequirement)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactly(bd("150"), bd("100"), bd("100"), bd("100"));
+            assertThat(totalOrdered(lines))
+                    .as("소요 400 + 안전재고 50. 버킷마다 더하면 600이 된다")
+                    .isEqualByComparingTo("450");
+        }
+
+        @Test
+        @DisplayName("입고예정은 도착한 뒤 첫 버킷에서 한 번만 쓰인다")
+        void receiptCountsOnce() {
+            MrpInput input = fourDays(item(FG_A, "FG-A", "FERT", 1, BigDecimal.ZERO), "100")
+                    .scheduledReceipt(FG_A, SEP_16, bd("150"))
+                    .build();
+
+            List<MrpLine> lines = linesOf(engine().run(input, TODAY), FG_A);
+
+            assertThat(lines).extracting(MrpLine::scheduledReceipt)
+                    .as("9/16 도착은 9/16 버킷엔 늦고 9/17 버킷에 들어간다. 9/18에 다시 세지 않는다")
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactly(bd("0"), bd("0"), bd("150"), bd("0"));
+            assertThat(totalOrdered(lines)).isEqualByComparingTo("250");
+        }
+
+        @Test
+        @DisplayName("첫 버킷은 그 전에 도착한 입고를 전부 받는다")
+        void firstBucketTakesEarlierReceipts() {
+            MrpInput input = fourDays(item(FG_A, "FG-A", "FERT", 1, BigDecimal.ZERO), "100")
+                    .scheduledReceipt(FG_A, SEP_15.minusDays(10), bd("120"))
+                    .build();
+
+            List<MrpLine> lines = linesOf(engine().run(input, TODAY), FG_A);
+
+            assertThat(lines.getFirst().scheduledReceipt()).isEqualByComparingTo("120");
+            assertThat(totalOrdered(lines)).isEqualByComparingTo("280");
+        }
+
+        @Test
+        @DisplayName("줄마다 식이 맞고, 다음 줄의 출발점은 이 줄만으로 정해진다")
+        void everyLineChecksOutOnItsOwn() {
+            MrpInput input = fourDays(fixedLot(FG_A, "180"), "100")
+                    .onHand(FG_A, bd("70"))
+                    .scheduledReceipt(FG_A, SEP_17, bd("40"))
+                    .build();
+
+            List<MrpLine> lines = linesOf(engine().run(input, TODAY), FG_A);
+
+            for (int i = 0; i < lines.size(); i++) {
+                MrpLine line = lines.get(i);
+                BigDecimal expectedNet = line.scrapAdjusted()
+                        .subtract(line.projectedOnHand())
+                        .subtract(line.scheduledReceipt())
+                        .add(line.safetyStock())
+                        .max(BigDecimal.ZERO);
+                assertThat(line.netRequirement()).as("%s 순소요", line.requireDate())
+                        .isEqualByComparingTo(expectedNet);
+                if (i > 0) {
+                    assertThat(line.projectedOnHand()).as("%s 출발 재고", line.requireDate())
+                            .isEqualByComparingTo(lines.get(i - 1).projectedOnHandAfter());
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("재고로 충당된 버킷은 하위로 전개하지 않는다")
+        void coveredBucketDoesNotExplode() {
+            MrpInput input = specExample()
+                    .addTopLevelDemand(FG_A, SEP_15, bd("100"))
+                    .addTopLevelDemand(FG_A, SEP_16, bd("100"))
+                    .onHand(FG_A, bd("100"))
+                    .build();
+
+            List<MrpLine> engines = linesOf(engine().run(input, TODAY), SA_ENGINE);
+
+            assertThat(engines)
+                    .as("9/15는 재고로 끝나고 9/16분만 만든다. 엔진도 한 버킷, 100개만 필요하다")
+                    .hasSize(1);
+            assertThat(engines.getFirst().grossRequirement()).isEqualByComparingTo("100");
+        }
+    }
+
     @Nested
     @DisplayName("스크랩")
     class Scrap {
