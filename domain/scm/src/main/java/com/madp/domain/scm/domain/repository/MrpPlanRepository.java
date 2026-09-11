@@ -12,6 +12,17 @@ public interface MrpPlanRepository {
 
     MrpPlan save(MrpPlan plan);
 
+    /**
+     * 회차에 Job 실행 ID를 붙인다. <b>그 컬럼 하나만 바꾼다.</b>
+     *
+     * <p>{@code plan.linkJobExecution(id)} 후 {@link #save}로 하면 안 된다. Job은
+     * 비동기로 이미 돌기 시작했고, 작은 계획이면 접수 스레드가 여기 오기 전에 회차를
+     * {@code COMPLETED}로 끝낸다. 그 뒤에 접수 스레드가 들고 있던 {@code RUNNING}
+     * 엔티티를 저장하면 <b>끝난 회차가 조용히 RUNNING으로 되돌아간다</b> — {@code MrpPlan}에는
+     * {@code @Version}이 없어 막을 장치가 없다.
+     */
+    void linkJobExecution(Long mrpPlanId, Long jobExecutionId);
+
     Optional<MrpPlan> findById(Long mrpPlanId);
 
     /** 특정 생산계획에 대해 실행된 회차들. 최신순 — 회차 비교의 출발점이다. */

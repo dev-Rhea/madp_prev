@@ -8,6 +8,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -41,6 +43,23 @@ import java.time.LocalDate;
  * 돌리거나 야간 배치가 덮는다. 이 창을 없애려면 확정을 큐에 모아 디바운스해야 하는데,
  * 그 복잡도를 8월 범위에서 감당할 이유가 없다.
  *
+ * <h2>{@code NOT_SUPPORTED}여야 하는 이유</h2>
+ * 커밋 이후라도 원래 트랜잭션의 자원은 아직 묶여 있다. 그대로 부르면
+ * {@code MrpJobLauncher}의 회차 저장이 <b>이미 끝난 트랜잭션에 합류하고</b>, IDENTITY
+ * insert가 flush까지 미뤄져 회차 ID가 null로 남는다. 실제로 이렇게 됐다:
+ *
+ * <pre>
+ * NullPointerException: Cannot invoke "java.lang.Long.longValue()" because the return
+ *   value of "com.madp.domain.scm.domain.entity.MrpPlan.getId()" is null
+ * </pre>
+ *
+ * <p>아래에서 {@code RuntimeException}을 삼키므로 확정은 성공으로 응답하고 MRP만
+ * 조용히 안 돈다 — 데모 1:30의 "확정하는 순간 MRP는 이미 한 번 돌았습니다"가 거짓이 된다.
+ *
+ * <p>{@code REQUIRES_NEW}로도 안 된다. 그러면 새 트랜잭션 안에서 {@code jobOperator.start()}가
+ * 불리고, Spring Batch는 기존 트랜잭션 안의 Job 생성을 거부한다. 필요한 것은 새
+ * 트랜잭션이 아니라 <b>트랜잭션이 없는 상태</b>다.
+ *
  * <h2>MRP가 못 떠도 확정은 성공한다</h2>
  * 확정과 MRP는 별개 사건이다. 여기서 예외를 올려도 이미 커밋된 확정은 되돌아가지
  * 않고, 호출자에게는 정체 모를 실패로만 보인다. 전부 잡아 로그로 남긴다.
@@ -59,6 +78,7 @@ public class ProductionPlanConfirmedListener {
         this.jobLauncher = jobLauncher;
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(ProductionPlanConfirmedEvent event) {
         LocalDate from = event.planDate().withDayOfMonth(1);

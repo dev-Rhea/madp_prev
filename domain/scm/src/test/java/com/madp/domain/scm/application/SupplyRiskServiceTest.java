@@ -367,6 +367,11 @@ class SupplyRiskServiceTest {
         }
 
         @Override
+        public void linkJobExecution(Long mrpPlanId, Long jobExecutionId) {
+            throw new UnsupportedOperationException("not used in query tests");
+        }
+
+        @Override
         public Optional<MrpPlan> findById(Long mrpPlanId) {
             return Optional.ofNullable(latestFinished);
         }

@@ -46,6 +46,11 @@ public class MrpRepositoryAdapters {
             }
 
             @Override
+            public void linkJobExecution(Long mrpPlanId, Long jobExecutionId) {
+                jpa.linkJobExecution(mrpPlanId, jobExecutionId);
+            }
+
+            @Override
             public Optional<MrpPlan> findById(Long mrpPlanId) {
                 return jpa.findById(mrpPlanId);
             }

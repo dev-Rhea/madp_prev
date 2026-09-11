@@ -14,7 +14,6 @@ import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -38,6 +37,20 @@ import java.time.LocalDate;
  *
  * <p>확인과 실제 획득 사이에는 틈이 있으므로 Step의 획득 실패가 최종 방어선이다.
  * 여기 확인은 흔한 경우를 빠르게 거절하기 위한 것이지 보장이 아니다.
+ *
+ * <h2>트랜잭션 없이 돈다</h2>
+ * 이전에는 {@code launch()} 전체가 {@code @Transactional}이었고, <b>MRP는 한 번도
+ * 실행될 수 없었다.</b> Spring Batch가 기존 트랜잭션 안의 Job 생성을 거부한다.
+ *
+ * <pre>
+ * IllegalStateException: Existing transaction detected in JobRepository.
+ *   Please fix this and try again (e.g. remove @Transactional annotations from client).
+ * </pre>
+ *
+ * <p>트랜잭션을 걷어내면 순서가 오히려 맞아진다. 회차 저장이 {@code jobOperator.start()}
+ * <b>전에 커밋되어야</b> 한다 — Job은 다른 스레드에서 회차를 ID로 찾는데, 한
+ * 트랜잭션으로 묶여 있으면 그 스레드가 아직 커밋되지 않은 회차를 못 찾을 수 있다.
+ * 그래서 저장 → 시작 → 연결이 각자 따로 커밋된다.
  */
 @Service
 public class MrpJobLauncher {
@@ -71,7 +84,6 @@ public class MrpJobLauncher {
      * @throws BusinessException 생산계획 없음(ERR_SC_060), 미확정(ERR_SC_061),
      *                           이미 실행 중(ERR_SC_062), 기간 오류(ERR_SC_066)
      */
-    @Transactional
     public MrpRunAccepted launch(long productionPlanId, LocalDate targetFrom,
                                  LocalDate targetTo) {
         validate(productionPlanId, targetFrom, targetTo);
@@ -87,24 +99,29 @@ public class MrpJobLauncher {
         JobParameters parameters = MrpJobParameters.of(
                 plan.getId(), productionPlanId, targetFrom, targetTo);
 
+        long jobExecutionId;
         try {
-            long jobExecutionId = jobOperator.start(mrpCalculateJob, parameters).getId();
-            plan.linkJobExecution(jobExecutionId);
-            mrpPlanRepository.save(plan);
-
-            log.info("mrp batch accepted: planId={}, jobExecutionId={}",
-                    plan.getId(), jobExecutionId);
-
-            return new MrpRunAccepted(jobExecutionId, plan.getId(), "STARTING");
+            jobExecutionId = jobOperator.start(mrpCalculateJob, parameters).getId();
         } catch (Exception e) {
-            // 접수에 실패했으면 회차도 남기지 않는다. RUNNING인 채로 영원히 떠 있으면
-            // 위험도 조회가 볼 회차를 고를 때 걸리적거린다
+            // 회차는 이미 커밋됐다. RUNNING인 채로 두면 영원히 떠 있으므로 FAILED로 닫는다 —
+            // 위험도 조회는 FAILED를 건너뛴다. Job이 시작조차 못 했으니 경합할 쓰기도 없다
             plan.fail(Instant.now(clock));
             mrpPlanRepository.save(plan);
+            // 응답에는 클래스 이름만 나간다. 원인을 여기서 남기지 않으면 어디에도 남지 않는다 —
+            // 실제로 "IllegalStateException" 한 단어만 보고 원인을 찾아야 했다
+            log.error("mrp batch launch failed: productionPlanId={}", productionPlanId, e);
             throw new BusinessException(ErrorCode.ERR_BATCH_006)
                     .with("productionPlanId", productionPlanId)
                     .with("cause", e.getClass().getSimpleName());
         }
+
+        // save(plan)이 아니다 — Job이 이미 회차를 끝냈을 수 있다. 포트의 javadoc 참고
+        mrpPlanRepository.linkJobExecution(plan.getId(), jobExecutionId);
+
+        log.info("mrp batch accepted: planId={}, jobExecutionId={}",
+                plan.getId(), jobExecutionId);
+
+        return new MrpRunAccepted(jobExecutionId, plan.getId(), "STARTING");
     }
 
     private void validate(long productionPlanId, LocalDate targetFrom, LocalDate targetTo) {
