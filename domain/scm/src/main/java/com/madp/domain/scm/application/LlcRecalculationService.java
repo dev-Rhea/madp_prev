@@ -13,6 +13,7 @@ import com.madp.domain.scm.domain.service.LowLevelCodeCalculator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -111,8 +112,13 @@ public class LlcRecalculationService {
      *
      * <p>{@code AFTER_COMMIT}이어야 한다. BOM 저장이 롤백됐는데 dirty만 남으면,
      * 바뀐 것이 없는데도 다음 배치가 전량 재계산을 하게 된다.
+     *
+     * <p><b>{@code REQUIRES_NEW}여야 한다.</b> 커밋 이후라도 원래 트랜잭션의 자원은
+     * 아직 묶여 있어서, 기본 전파({@code REQUIRED})는 이미 끝난 트랜잭션에 합류하고
+     * 그 쓰기는 <b>영영 커밋되지 않는다.</b> dirty 표시가 조용히 사라지고 다음 MRP가
+     * 낡은 LLC로 전개한다. Spring 6.1부터는 이 조합을 부팅 때 거부해서 앱이 뜨지 않았다.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(BomChangedEvent event) {
         List<Long> affected = new ArrayList<>(event.affectedItemIds());
