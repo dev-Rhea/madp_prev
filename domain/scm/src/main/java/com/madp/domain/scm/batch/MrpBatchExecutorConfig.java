@@ -19,6 +19,10 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  *
  * <p>생산계획 확정 트리거는 더 나쁘다 — 계획 하나 확정하는 요청이 MRP 전체를 기다린다.
  *
+ * <p><b>빈을 만드는 것만으로는 쓰이지 않는다.</b> {@link BatchTaskExecutor}는 Boot의
+ * 배치 자동 설정만 읽는 한정자인데, {@link MrpJobRepositoryConfig}가 그 자동 설정을
+ * 물러나게 한다. 실제 연결은 {@code MrpJobRepositoryConfig.getTaskExecutor()}가 한다.
+ *
  * <h2>왜 스레드 1개인가</h2>
  * MRP는 생산계획별 분산 락으로 중복 실행을 막는다. 같은 계획을 동시에 돌릴 수 없으므로
  * 스레드를 늘려도 <b>서로 다른 계획을 병렬로 돌릴 때만</b> 의미가 있는데, 그건 8월
