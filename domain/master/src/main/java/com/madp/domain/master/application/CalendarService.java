@@ -1,7 +1,6 @@
 package com.madp.domain.master.application;
 
 import com.madp.common.api.CalendarQueryPort;
-import com.madp.common.api.calendar.BitSetWorkingCalendar;
 import com.madp.common.api.calendar.WorkingCalendar;
 import com.madp.common.web.error.BusinessException;
 import com.madp.common.web.error.ErrorCode;
@@ -12,16 +11,13 @@ import com.madp.domain.master.domain.entity.ProductionCalendar;
 import com.madp.domain.master.domain.repository.MasterRepositories;
 import com.madp.domain.master.domain.repository.ProductionCalendarRepository;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -45,11 +41,14 @@ public class CalendarService implements CalendarQueryPort {
 
     private final ProductionCalendarRepository calendarRepository;
     private final MasterRepositories.Plants plants;
+    private final CalendarSnapshotLoader snapshotLoader;
 
     public CalendarService(ProductionCalendarRepository calendarRepository,
-                           MasterRepositories.Plants plants) {
+                           MasterRepositories.Plants plants,
+                           CalendarSnapshotLoader snapshotLoader) {
         this.calendarRepository = calendarRepository;
         this.plants = plants;
+        this.snapshotLoader = snapshotLoader;
     }
 
     /**
@@ -115,17 +114,14 @@ public class CalendarService implements CalendarQueryPort {
      * <p><b>빠진 날을 채우지 않는다.</b> 등록되지 않은 날은 미등록으로 남아
      * {@code WorkingDayCalculator}가 ERR_PP_006으로 끊는다. 여기서 평일=가동일 같은
      * 기본값을 넣으면 오차가 조용히 누적된다.
+     *
+     * <p>캐시는 {@link CalendarSnapshotLoader}가 맡는다. 계산기 객체는 직렬화되지 않아
+     * 등록 내역만 캐싱하고 여기서 조립한다.
      */
     @Override
-    @Cacheable(cacheNames = CALENDAR_CACHE, key = "#plantId + ':' + #from + ':' + #to")
     public WorkingCalendar load(long plantId, LocalDate from, LocalDate to) {
         requireValidRange(from, to);
-
-        Map<LocalDate, Boolean> registrations = new LinkedHashMap<>();
-        for (ProductionCalendar calendar : calendarRepository.findRange(plantId, from, to)) {
-            registrations.put(calendar.getCalendarDate(), calendar.isWorkingDay());
-        }
-        return BitSetWorkingCalendar.ofRegistrations(from, to, registrations);
+        return snapshotLoader.load(plantId, from, to).toCalendar();
     }
 
     private void rejectDuplicateDatesInRequest(List<CalendarDayRequest> days) {

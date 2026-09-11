@@ -11,6 +11,8 @@ import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializ
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
 
 import java.time.Duration;
 import java.util.Map;
@@ -32,6 +34,16 @@ import java.util.stream.Collectors;
  * 날짜 포맷 같은 전역 설정이 캐시에만 다르게 적용되어, 캐시 적중 여부에 따라 응답이
  * 달라지는 상황이 생긴다.
  *
+ * <p><b>단, 그 매퍼를 그대로 넘기면 안 된다.</b> 애플리케이션 매퍼에는 타입 정보가 없어서
+ * 값이 {@code @class} 없이 저장되고, 꺼낼 때 원래 타입을 모르고 {@code LinkedHashMap}으로
+ * 복원된다. 그렇게 넘기고 있었고, <b>캐시가 붙은 조회는 첫 호출만 성공하고 적중부터는
+ * 전부 {@code ClassCastException}</b>이었다 — {@code GET /items/{id}}가 두 번째부터 500,
+ * TTL 1시간 동안 계속. 적중하면 메서드가 불리지 않으니 항목이 갱신되지도 않는다.
+ *
+ * <p>그래서 {@code rebuild()}로 같은 설정을 물려받은 뒤 타입 정보만 더한다. 역직렬화할
+ * 수 있는 타입은 {@link #CACHEABLE_TYPES}로 좁힌다 — 기본 타이핑을 제한 없이 켜면
+ * 캐시에 쓸 수 있는 누구나 임의 클래스를 만들게 할 수 있다.
+ *
  * <p><b>키에 기본 접두사를 쓰지 않는다.</b> 캐시 이름 자체가 이미 {@code master:calendar}
  * 형태의 네임스페이스라, 기본 접두사까지 붙으면 이름이 두 번 들어간다.
  *
@@ -44,6 +56,15 @@ import java.util.stream.Collectors;
 public class RedisCacheConfig {
 
     private static final Duration DEFAULT_TTL = Duration.ofMinutes(10);
+
+    /** 캐시에서 복원해도 되는 타입. 우리 값 객체와 그것이 담는 JDK 타입뿐이다. */
+    private static final PolymorphicTypeValidator CACHEABLE_TYPES =
+            BasicPolymorphicTypeValidator.builder()
+                    .allowIfSubType("com.madp.")
+                    .allowIfSubType("java.util.")
+                    .allowIfSubType("java.time.")
+                    .allowIfSubType("java.math.")
+                    .build();
 
     /*
      * 통계를 켜는 이유
@@ -83,6 +104,8 @@ public class RedisCacheConfig {
                 .serializeKeysWith(RedisSerializationContext.SerializationPair
                         .fromSerializer(new StringRedisSerializer()))
                 .serializeValuesWith(RedisSerializationContext.SerializationPair
-                        .fromSerializer(new GenericJacksonJsonRedisSerializer(objectMapper)));
+                        .fromSerializer(GenericJacksonJsonRedisSerializer.builder(objectMapper::rebuild)
+                                .enableDefaultTyping(CACHEABLE_TYPES)
+                                .build()));
     }
 }
