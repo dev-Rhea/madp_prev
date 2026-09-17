@@ -108,8 +108,9 @@ class SchemaMigrationTest extends IntegrationTestSupport {
                 // YearMonth → VARCHAR(7). 컨버터가 "2026-09" 형태로 쓴다
                 "demand_db,     demand_plan,      year_month,  varchar(7)",
 
-                // BigDecimal 저장 스케일 3
-                "scm_db,        mrp_result,       net_requirement, numeric(15,3)"
+                // BigDecimal 저장 스케일 3. 쉼표가 CSV 구분자와 겹치므로 따옴표로 묶는다 —
+                // 묶지 않았을 때는 기대값이 "numeric(15"로 잘려 실제로 처음 돌린 날 실패했다
+                "scm_db,        mrp_result,       net_requirement, 'numeric(15,3)'"
         })
         @DisplayName("★ 방언 소스를 읽어 맞춘 타입이 실제와 같다")
         void typesMatchDialect(String schema, String table, String column, String expected) {
