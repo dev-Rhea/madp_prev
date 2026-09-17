@@ -59,6 +59,30 @@ curl -X POST "$API/production-plans/explode" -d '{"plantId":1,"yearMonth":"2026-
 
 일별 합계가 정확히 3,000인 것을 보여준다.
 
+**분배만 하고 넘어가면 0:50에서 `orderCount: 0`이 나온다.** 분배로 만든 계획은 DRAFT이고
+라인이 비어 있다. 라인은 능력 검토 뒤 계획자가 정하는 값이라 분배가 채우지 않는다.
+생산순서는 **확정된 계획 중 라인이 있는 것만** 읽고, 라인 없는 계획은 경고 로그만 남기고
+건너뛴다. 그래서 여기서 라인을 배정하고 확정까지 한다.
+
+```bash
+# 9월 DRAFT 계획 전부 → 조립 1라인(LINE-A) 배정 → 확정
+curl -s "$API/production-plans?plantId=1&from=2026-09-01&to=2026-09-30&status=DRAFT&size=100" \
+  | jq -c '.data.content[] | {id: .productionPlanId, qty: .plannedQty}' \
+  | while read -r plan; do
+      id=$(jq -r .id <<<"$plan"); qty=$(jq -r .qty <<<"$plan")
+      curl -s -X PUT "$API/production-plans/$id" -d "{\"lineId\":1,\"plannedQty\":$qty}" > /dev/null
+      curl -s -X POST "$API/production-plans/$id/confirm" > /dev/null
+    done
+```
+
+> "라인을 배정하고 확정합니다. **확정하는 순간 MRP가 뒤에서 뜹니다** — 이건 1:30에서 다시 봅니다."
+
+- `PUT`은 `plannedQty`가 필수라 분배된 수량을 그대로 돌려 보낸다. 빼면 400이다
+- 라인 CAPA는 500이고 일 수량은 140대 수준이라 CAPA 경고는 나오지 않는다
+- 첫 확정이 MRP를 띄우고 나머지 확정은 락에 막혀 합쳐진다(`ERR_SC_062`, 로그만 남음).
+  첫 회차가 확정 목록을 읽은 뒤에 확정된 계획은 그 회차에 빠질 수 있다 —
+  1:30의 수동 재실행이 전부 반영된 회차다. **2:00에서는 수동 회차의 `mrpPlanId`를 쓴다**
+
 ---
 
 ## 0:50 — 생산순서 (40초)
@@ -185,6 +209,9 @@ curl "$API/supply-risks?riskLevel=HIGH" | jq
 
 - [ ] 시드 후 `seed-verification.sql`로 건수 확인
 - [ ] BOLT-M8이 정말 두 레벨에 있는가 (`/boms/1001/explode`)
+- [ ] 라인 배정·확정 뒤 9/15까지 계획이 전부 `CONFIRMED`이고 `lineId: 1`인가 —
+      `GET /production-plans?plantId=1&to=2026-09-15&status=DRAFT`가 비어 있어야 한다.
+      아니면 0:50에서 `orderCount: 0`이 나온다
 - [ ] MRP 결과에서 BOLT-M8이 **두 줄**로 나오는가
 - [ ] 두 줄의 총소요 합이 1,600인가
 - [ ] Pegging `path`가 품목 코드로 풀려 나오는가 (ID가 그대로 나오면 품목 조회 실패)
