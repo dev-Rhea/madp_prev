@@ -6,9 +6,10 @@ import com.madp.domain.scm.domain.vo.RiskLevel;
 import com.madp.domain.scm.domain.vo.SupplyRisk;
 import com.madp.domain.scm.domain.vo.SupplyRiskSearchCondition;
 import com.querydsl.core.BooleanBuilder;
-import com.querydsl.core.types.Projections;
+import com.querydsl.core.Tuple;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.CaseBuilder;
+import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import org.springframework.stereotype.Repository;
@@ -31,6 +32,24 @@ import java.util.List;
  * 확인할 수 없다.</b> 통합 테스트로 대조해야 하는 지점이며 그전까지는 미검증이다.
  *
  * <p>두 곳의 조건 순서를 일부러 똑같이 배열해 두었다. 나란히 놓고 읽을 수 있어야 한다.
+ *
+ * <h2>{@code CASE}의 결과값을 파라미터로 보내면 Hibernate 7이 거부한다</h2>
+ * 처음에는 {@code SELECT}에 {@code CASE WHEN … THEN RiskLevel.HIGH …}를 두고, 정렬에도
+ * {@code THEN 0/1/2}를 썼다. Querydsl은 이 상수들을 바인드 파라미터로 내보내는데,
+ * {@code THEN} 자리의 파라미터는 비교할 컬럼이 없어 타입을 추론할 수 없다.
+ *
+ * <pre>
+ * ConversionException: Could not determine ValueMapping for SqmParameter: SqmPositionalParameter(3)
+ * </pre>
+ *
+ * <p><b>위험도 조회 API는 목록·품목별 모두 한 번도 동작한 적이 없다.</b> 앱을 실제로 띄워
+ * 호출했을 때 매번 500이었고, 이 클래스를 검증하려던 {@code SupplyRiskSqlConsistencyTest}는
+ * 처음 돌린 날 8건 모두 이 예외로 실패했다. DB 없이 작성만 되어 있던 테스트였다.
+ *
+ * <p>그래서 <b>표시값은 Java에서</b> 낸다 — 행마다 {@link RiskLevel#of}를 부른다. 필터·정렬은
+ * 위의 이유로 여전히 SQL이어야 하므로 조건식은 SQL에 남기고, 정렬 가중치는 파라미터가
+ * 아니라 리터럴로 렌더링한다. 판정식이 두 곳에 있다는 사실은 그대로이고, 그 대조가
+ * 통합 테스트의 몫이다.
  */
 @Repository
 public class SupplyRiskQueryDsl implements SupplyRiskQueryRepository {
@@ -55,7 +74,7 @@ public class SupplyRiskQueryDsl implements SupplyRiskQueryRepository {
     public List<SupplyRisk> search(SupplyRiskSearchCondition condition, LocalDate today,
                                    long offset, int limit) {
         return queryFactory
-                .select(projection(today))
+                .select(COLUMNS)
                 .from(result)
                 .where(filter(condition, today))
                 // 급한 것부터. 같은 위험도면 발주일이 빠른 순
@@ -64,7 +83,10 @@ public class SupplyRiskQueryDsl implements SupplyRiskQueryRepository {
                         result.itemId.asc())
                 .offset(offset)
                 .limit(limit)
-                .fetch();
+                .fetch()
+                .stream()
+                .map(row -> toRisk(row, today))
+                .toList();
     }
 
     @Override
@@ -89,50 +111,59 @@ public class SupplyRiskQueryDsl implements SupplyRiskQueryRepository {
             where.and(result.requireDate.loe(to));
         }
         return queryFactory
-                .select(projection(today))
+                .select(COLUMNS)
                 .from(result)
                 .where(where)
                 .orderBy(result.requireDate.asc())
-                .fetch();
+                .fetch()
+                .stream()
+                .map(row -> toRisk(row, today))
+                .toList();
     }
+
+    /** 위험 줄을 만드는 데 필요한 컬럼. 순서가 {@link #toRisk}의 읽는 순서다. */
+    private static final com.querydsl.core.types.Expression<?>[] COLUMNS = {
+            result.itemId, result.itemCode, result.itemType,
+            result.requireDate, result.orderReleaseDate, result.orderType,
+            result.leadTimeDays, result.netRequirement, result.plannedOrderQty,
+            result.onHand, result.safetyStock, result.riskLevel};
 
     /**
      * 결과 행을 위험 줄로 옮긴다.
      *
      * <p>저장된 {@code risk_level}도 함께 싣는다 — 재판정 값과 비교하면 "계획 이후
      * 상황이 나빠졌다"를 화면이 표시할 수 있다.
-     */
-    private com.querydsl.core.types.Expression<SupplyRisk> projection(LocalDate today) {
-        return Projections.constructor(SupplyRisk.class,
-                result.itemId, result.itemCode, result.itemType,
-                result.requireDate, result.orderReleaseDate, result.orderType,
-                result.leadTimeDays, result.netRequirement, result.plannedOrderQty,
-                result.onHand, result.safetyStock,
-                assessedRisk(today), result.riskLevel);
-    }
-
-    /**
-     * 「날짜·수량 계산 규칙」 7장의 판정식. {@link RiskLevel#of}와 같은 규칙이다.
      *
-     * <pre>
-     *   발주일 없음 | 발주일 &lt; 오늘 | 현재고 &lt; 안전재고  → HIGH
-     *   발주일 &lt;= 오늘 + 7일                             → MEDIUM
-     *   그 외                                             → LOW
-     * </pre>
+     * <p>재판정 값은 {@link RiskLevel#of} — 저장할 때 쓴 바로 그 함수다. 아래 {@code isHigh} ·
+     * {@code isMedium}은 같은 규칙을 필터·정렬용으로 옮긴 것이다.
      */
-    private com.querydsl.core.types.Expression<RiskLevel> assessedRisk(LocalDate today) {
-        return new CaseBuilder()
-                .when(isHigh(today)).then(RiskLevel.HIGH)
-                .when(isMedium(today)).then(RiskLevel.MEDIUM)
-                .otherwise(RiskLevel.LOW);
+    private static SupplyRisk toRisk(Tuple row, LocalDate today) {
+        java.math.BigDecimal onHand = row.get(result.onHand);
+        java.math.BigDecimal safetyStock = row.get(result.safetyStock);
+        boolean belowSafetyStock = safetyStock != null && safetyStock.signum() > 0
+                && onHand != null && onHand.compareTo(safetyStock) < 0;
+        LocalDate orderReleaseDate = row.get(result.orderReleaseDate);
+
+        return new SupplyRisk(
+                row.get(result.itemId), row.get(result.itemCode), row.get(result.itemType),
+                row.get(result.requireDate), orderReleaseDate, row.get(result.orderType),
+                row.get(result.leadTimeDays), row.get(result.netRequirement),
+                row.get(result.plannedOrderQty), onHand, safetyStock,
+                RiskLevel.of(orderReleaseDate, belowSafetyStock, today, MEDIUM_THRESHOLD_DAYS),
+                row.get(result.riskLevel));
     }
 
     /** 정렬용 가중치. enum 값으로는 심각도 순 정렬이 되지 않으므로 숫자로 편다. */
     private NumberExpression<Integer> riskWeight(LocalDate today) {
         return new CaseBuilder()
-                .when(isHigh(today)).then(WEIGHT_HIGH)
-                .when(isMedium(today)).then(WEIGHT_MEDIUM)
-                .otherwise(WEIGHT_LOW);
+                .when(isHigh(today)).then(literal(WEIGHT_HIGH))
+                .when(isMedium(today)).then(literal(WEIGHT_MEDIUM))
+                .otherwise(literal(WEIGHT_LOW));
+    }
+
+    /** {@code THEN}에 파라미터가 아니라 리터럴을 둔다 — 클래스 주석 참고. */
+    private static NumberExpression<Integer> literal(int value) {
+        return Expressions.numberTemplate(Integer.class, String.valueOf(value));
     }
 
     private BooleanExpression isHigh(LocalDate today) {
