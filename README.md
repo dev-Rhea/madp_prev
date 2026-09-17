@@ -65,13 +65,13 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 
 | 항목 | 상태 |
 |---|---|
-| 성능 수치 (Before/After) | **배치·인덱스 측정됨** — 품목 10만 MRP 111.7초, `reWriteBatchedInserts` 1.66배 ([perf-report](docs/perf-report.md)). 캐시 히트율은 지표가 안 나와 미측정 |
-| Flyway V1~V5 | **적용은 실증됨** — PostgreSQL 16.15에서 V1~V5 전부 SUCCESS(`81e4c1f`). `SchemaMigrationTest` 자체는 Docker가 있어야 돈다 |
-| 위험도 SQL ↔ Java 대조 | **테스트는 작성됨** (`SupplyRiskSqlConsistencyTest`). 위와 같음 |
-| 시퀀스 할당 규칙 | **테스트는 작성됨** (`SequenceAllocationTest`). 위와 같음 |
-| Spring Batch Job 실행 | Batch 메타 테이블이 필요해 미실행 |
+| 성능 수치 (Before/After) | **배치·인덱스 측정됨** — 품목 10만 MRP 111.7초, `reWriteBatchedInserts` 1.66배 ([perf-report](docs/perf-report.md)). 캐시 Warm 95.2% |
+| Flyway V1~V7 | **실행됨** — 앱 기동 시 Flyway 자동 설정으로 검증·적용, `SchemaMigrationTest` 31/31 (Testcontainers) |
+| 위험도 SQL ↔ Java 대조 | **실행됨** — 처음 돌린 날 8/8 실패(Querydsl `CASE` 파라미터)를 잡았고 수정 후 8/8 |
+| 시퀀스 할당 규칙 | **실행됨** — `SequenceAllocationTest` 11/11 |
+| Spring Batch Job 실행 | **실행됨** — 품목 10만 MRP Job 완료, 메타 테이블 기록·실패 회차 종료 처리 확인 |
 | ArchUnit 규칙 | **실행됨** — 6개 전부 통과. 심어 넣은 위반 1건이 규칙 3에서 잡히는 것까지 확인 |
-| Querydsl 런타임 (Hibernate 7) | APT는 통과. 런타임 미검증 |
+| Querydsl 런타임 (Hibernate 7) | **실행됨** — MRP·위험도·생산순서 조회가 실제 DB에서 동작. 위험도 쿼리는 결함 수정 후 |
 
 ---
 
