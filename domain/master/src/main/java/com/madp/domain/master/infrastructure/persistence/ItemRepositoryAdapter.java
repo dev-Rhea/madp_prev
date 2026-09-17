@@ -4,6 +4,7 @@ import com.madp.domain.master.domain.entity.Item;
 import com.madp.domain.master.domain.repository.ItemRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,6 +15,16 @@ import java.util.Optional;
  */
 @Repository
 public class ItemRepositoryAdapter implements ItemRepository {
+
+    /**
+     * {@code IN} 한 번에 넣는 ID 수.
+     *
+     * <p>PostgreSQL JDBC는 문장 하나에 바인드 파라미터를 <b>65,535개</b>까지만 받는다. MRP는
+     * BOM에 등장하는 품목 전부를 여기로 읽으므로, 품목 10만 규모에서 한 번에 넘기면
+     * 계산에 들어가기도 전에 실패한다 — 실제로 99,883개를 넘겨 그렇게 됐다. 소규모 시드로만
+     * 돌려서 드러나지 않았다.
+     */
+    static final int IN_CHUNK = 10_000;
 
     private final ItemJpaRepository jpaRepository;
 
@@ -43,6 +54,14 @@ public class ItemRepositoryAdapter implements ItemRepository {
 
     @Override
     public List<Item> findAllByIdIn(List<Long> ids) {
-        return ids.isEmpty() ? List.of() : jpaRepository.findAllByIdInAndDeletedFalse(ids);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<Item> found = new ArrayList<>(ids.size());
+        for (int from = 0; from < ids.size(); from += IN_CHUNK) {
+            List<Long> chunk = ids.subList(from, Math.min(from + IN_CHUNK, ids.size()));
+            found.addAll(jpaRepository.findAllByIdInAndDeletedFalse(chunk));
+        }
+        return found;
     }
 }
