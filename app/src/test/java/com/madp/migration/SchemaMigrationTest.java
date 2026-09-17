@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 마이그레이션 검증.
  *
  * <p><b>이 클래스가 통과하면 애플리케이션이 뜬다.</b> 컨텍스트가 로드된다는 사실
- * 자체가 이미 두 가지를 증명한다 — Flyway V1~V6이 실제 PostgreSQL에서 돌았고,
+ * 자체가 이미 두 가지를 증명한다 — Flyway V1~V7이 실제 PostgreSQL에서 돌았고,
  * {@code ddl-auto=validate}가 엔티티와 스키마의 일치를 인정했다.
  *
  * <p>나머지 단언은 <b>추론으로 쓴 타입이 실제로 그 타입인지</b>를 확인한다. V1은
@@ -58,13 +58,13 @@ class SchemaMigrationTest extends IntegrationTestSupport {
     class History {
 
         @Test
-        @DisplayName("★ V1~V6이 전부 성공으로 적용됐다")
+        @DisplayName("★ V1~V7이 전부 성공으로 적용됐다")
         void allMigrationsApplied() {
             List<String> versions = jdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
                     String.class);
 
-            assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6");
+            assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7");
         }
 
         @Test

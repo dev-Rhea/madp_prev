@@ -13,6 +13,7 @@ import com.madp.domain.master.domain.service.BomCycleException;
 import com.madp.domain.master.domain.service.BomCycleValidator;
 import com.madp.domain.master.domain.service.BomDepthExceededException;
 import com.madp.domain.master.domain.service.BomEdgeProvider;
+import com.madp.domain.master.infrastructure.outbox.MasterOutbox;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,17 +50,20 @@ public class BomService {
     private final ItemRepository itemRepository;
     private final BomCycleValidator cycleValidator;
     private final ApplicationEventPublisher eventPublisher;
+    private final MasterOutbox outbox;
     private final Clock clock;
 
     public BomService(BomRepository bomRepository,
                       ItemRepository itemRepository,
                       BomCycleValidator cycleValidator,
                       ApplicationEventPublisher eventPublisher,
+                      MasterOutbox outbox,
                       Clock clock) {
         this.bomRepository = bomRepository;
         this.itemRepository = itemRepository;
         this.cycleValidator = cycleValidator;
         this.eventPublisher = eventPublisher;
+        this.outbox = outbox;
         this.clock = clock;
     }
 
@@ -106,8 +110,11 @@ public class BomService {
 
         // Low-Level Code가 낡았다는 신호. 받는 쪽은 is_dirty만 세우고 계산은 배치가 한다 —
         // 등록 한 건마다 50만 간선을 다시 훑으면 이 API가 감당하지 못한다.
-        eventPublisher.publishEvent(
-                BomChangedEvent.registered(parentItemId, childItemIds, Instant.now(clock)));
+        BomChangedEvent event =
+                BomChangedEvent.registered(parentItemId, childItemIds, Instant.now(clock));
+        // 아웃박스는 이 트랜잭션 안에서, 리스너 전달은 커밋 뒤에 — 둘 다 남긴다 (MSA ①)
+        outbox.append(event);
+        eventPublisher.publishEvent(event);
 
         return saved;
     }

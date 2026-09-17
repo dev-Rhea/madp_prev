@@ -51,6 +51,11 @@ public record DemandPlanConfirmedEvent(
     }
 
     @Override
+    public String aggregateType() {
+        return "demand_plan";
+    }
+
+    @Override
     public Long aggregateId() {
         return demandPlanId;
     }

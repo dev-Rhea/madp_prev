@@ -42,6 +42,11 @@ public record ProductionPlanConfirmedEvent(
     }
 
     @Override
+    public String aggregateType() {
+        return "production_plan";
+    }
+
+    @Override
     public Long aggregateId() {
         return productionPlanId;
     }

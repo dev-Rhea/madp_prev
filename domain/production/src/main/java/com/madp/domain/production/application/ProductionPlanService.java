@@ -19,6 +19,7 @@ import com.madp.domain.production.domain.repository.ProductionPlanQueryRepositor
 import com.madp.domain.production.domain.repository.ProductionPlanRepository;
 import com.madp.domain.production.domain.vo.CapacityWarning;
 import com.madp.domain.production.domain.vo.ProductionPlanSearchCondition;
+import com.madp.domain.production.infrastructure.outbox.ProductionOutbox;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +56,7 @@ public class ProductionPlanService {
     private final CalendarQueryPort calendarQueryPort;
     private final DemandPlanQueryPort demandPlanQueryPort;
     private final ApplicationEventPublisher eventPublisher;
+    private final ProductionOutbox outbox;
     private final Clock clock;
 
     public ProductionPlanService(ProductionPlanRepository planRepository,
@@ -63,6 +65,7 @@ public class ProductionPlanService {
                                  CalendarQueryPort calendarQueryPort,
                                  DemandPlanQueryPort demandPlanQueryPort,
                                  ApplicationEventPublisher eventPublisher,
+                                 ProductionOutbox outbox,
                                  Clock clock) {
         this.planRepository = planRepository;
         this.planQueryRepository = planQueryRepository;
@@ -70,6 +73,7 @@ public class ProductionPlanService {
         this.calendarQueryPort = calendarQueryPort;
         this.demandPlanQueryPort = demandPlanQueryPort;
         this.eventPublisher = eventPublisher;
+        this.outbox = outbox;
         this.clock = clock;
     }
 
@@ -129,6 +133,8 @@ public class ProductionPlanService {
 
         ProductionPlanConfirmedEvent event = plan.confirm(Instant.now(clock));
         planRepository.save(plan);
+        // 아웃박스는 이 트랜잭션 안에서, 리스너 전달은 커밋 뒤에 — 둘 다 남긴다 (MSA ①)
+        outbox.append(event);
         eventPublisher.publishEvent(event);
 
         return ProductionPlanResponse.from(plan);

@@ -12,6 +12,7 @@ import com.madp.domain.demand.domain.entity.DemandPlan;
 import com.madp.domain.demand.domain.repository.DemandPlanQueryRepository;
 import com.madp.domain.demand.domain.repository.DemandPlanRepository;
 import com.madp.domain.demand.domain.vo.DemandPlanSearchCondition;
+import com.madp.domain.demand.infrastructure.outbox.DemandOutbox;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,17 +44,20 @@ public class DemandPlanService {
     private final DemandPlanQueryRepository demandPlanQueryRepository;
     private final ItemQueryPort itemQueryPort;
     private final ApplicationEventPublisher eventPublisher;
+    private final DemandOutbox outbox;
     private final Clock clock;
 
     public DemandPlanService(DemandPlanRepository demandPlanRepository,
                              DemandPlanQueryRepository demandPlanQueryRepository,
                              ItemQueryPort itemQueryPort,
                              ApplicationEventPublisher eventPublisher,
+                             DemandOutbox outbox,
                              Clock clock) {
         this.demandPlanRepository = demandPlanRepository;
         this.demandPlanQueryRepository = demandPlanQueryRepository;
         this.itemQueryPort = itemQueryPort;
         this.eventPublisher = eventPublisher;
+        this.outbox = outbox;
         this.clock = clock;
     }
 
@@ -121,6 +125,8 @@ public class DemandPlanService {
 
         DemandPlanConfirmedEvent event = plan.confirm(Instant.now(clock));
         demandPlanRepository.save(plan);
+        // 아웃박스는 이 트랜잭션 안에서, 리스너 전달은 커밋 뒤에 — 둘 다 남긴다 (MSA ①)
+        outbox.append(event);
         eventPublisher.publishEvent(event);
 
         return DemandPlanResponse.from(plan);

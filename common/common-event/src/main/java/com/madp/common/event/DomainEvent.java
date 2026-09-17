@@ -19,6 +19,14 @@ public interface DomainEvent {
     /** 이벤트 종류. Kafka 토픽·라우팅 키의 기반이 된다. */
     String eventType();
 
+    /**
+     * 애그리거트 종류. 아웃박스의 {@code aggregate_type}이 된다.
+     *
+     * <p>{@code aggregateId}만으로는 무엇의 ID인지 알 수 없다 — 품목 1001과 수요계획 1001이
+     * 같은 숫자다. 소비자가 Read-Model 테이블을 고르는 기준이다.
+     */
+    String aggregateType();
+
     /** 이벤트를 만들어낸 애그리거트의 ID. */
     Long aggregateId();
 

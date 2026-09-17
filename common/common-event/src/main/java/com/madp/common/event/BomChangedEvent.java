@@ -49,6 +49,11 @@ public record BomChangedEvent(
     }
 
     @Override
+    public String aggregateType() {
+        return "item";
+    }
+
+    @Override
     public Long aggregateId() {
         return parentItemId;
     }
