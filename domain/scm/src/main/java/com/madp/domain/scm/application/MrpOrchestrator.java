@@ -184,7 +184,7 @@ public class MrpOrchestrator {
 
         MrpInput input = assemble(demands);
         MrpEngine engine = new MrpEngine(grossCalculator, netCalculator, orderQtyCalculator,
-                leadTimeOffsetter(anchor.plantId(), command), policy);
+                leadTimeOffsetter(anchor.plantId(), command, input), policy);
 
         MrpCalculation calculation = engine.run(input, today);
         MrpResultWriter.WriteSummary summary =
@@ -272,9 +272,15 @@ public class MrpOrchestrator {
      * <p>구간을 넉넉히 잡는다 — 리드타임이 30일을 넘는 품목이 있고, 다단계로 내려가면
      * 발주일이 소요일보다 훨씬 앞선다. 구간이 짧으면 역산 도중 미등록 구간을 만나
      * ERR_PP_006으로 끊긴다.
+     *
+     * <p><b>얼마나 넉넉해야 하는지는 데이터가 정한다.</b> 설정값({@code calendarLookbackDays},
+     * 기본 180일)과 {@link LeadTimeOffsetter#requiredLookbackDays} 중 큰 쪽을 쓴다.
      */
-    private LeadTimeOffsetter leadTimeOffsetter(long plantId, MrpRunCommand command) {
-        LocalDate from = command.targetFrom().minusDays(command.calendarLookbackDays());
+    private LeadTimeOffsetter leadTimeOffsetter(long plantId, MrpRunCommand command,
+                                                MrpInput input) {
+        int lookback = Math.max(command.calendarLookbackDays(),
+                LeadTimeOffsetter.requiredLookbackDays(input.maxLevel(), input.maxLeadTimeDays()));
+        LocalDate from = command.targetFrom().minusDays(lookback);
         LocalDate to = command.targetTo().plusDays(30);
 
         return new LeadTimeOffsetter(

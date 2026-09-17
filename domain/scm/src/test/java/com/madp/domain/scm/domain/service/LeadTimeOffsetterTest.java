@@ -273,4 +273,45 @@ class LeadTimeOffsetterTest {
                     .isInstanceOf(NullPointerException.class);
         }
     }
+
+    @Nested
+    @DisplayName("캘린더 적재 구간")
+    class Lookback {
+
+        @Test
+        @DisplayName("레벨마다 리드타임을 한 번씩 거슬러 오르고, 가동일이라 두 배로 잡는다")
+        void coversEveryLevel() {
+            assertThat(LeadTimeOffsetter.requiredLookbackDays(4, 59)).isEqualTo(590);
+            assertThat(LeadTimeOffsetter.requiredLookbackDays(0, 10)).isEqualTo(20);
+            assertThat(LeadTimeOffsetter.requiredLookbackDays(3, 0)).isZero();
+        }
+
+        @Test
+        @DisplayName("★ 가장 깊은 경로의 역산도 그 구간 안에서 끝난다 — 고정 180일로는 벗어난다")
+        void deepestChainStaysInsideTheWindow() {
+            int maxLevel = 4;
+            int leadTime = 59;
+            LocalDate require = LocalDate.of(2026, 9, 1);
+            LocalDate from = require.minusDays(LeadTimeOffsetter.requiredLookbackDays(maxLevel, leadTime));
+
+            List<LocalDate> weekends = new ArrayList<>();
+            for (LocalDate d = from; !d.isAfter(require); d = d.plusDays(1)) {
+                if (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY) {
+                    weekends.add(d);
+                }
+            }
+            LeadTimeOffsetter offsetter = new LeadTimeOffsetter(new WorkingDayCalculator(
+                    BitSetWorkingCalendar.ofNonWorkingDays(from, require, weekends)));
+
+            LocalDate date = require;
+            for (int level = 0; level <= maxLevel; level++) {
+                date = offsetter.offsetBackward(date, leadTime, OrderType.WO, TODAY).orderReleaseDate();
+            }
+
+            assertThat(date).isAfterOrEqualTo(from);
+            assertThat(date).as("고정 180일 구간이었다면 여기서 벗어났다")
+                    .isBefore(require.minusDays(180));
+        }
+    }
+
 }

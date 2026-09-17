@@ -38,6 +38,20 @@ public final class LeadTimeOffsetter {
 
     private final WorkingDayCalculator workingDayCalculator;
 
+    /**
+     * 역산이 닿을 수 있는 가장 먼 과거까지의 달력일 수. 캘린더를 이만큼 앞에서부터 적재해야 한다.
+     *
+     * <p>가장 깊은 경로는 레벨마다 리드타임을 한 번씩 거슬러 오른다 — 레벨 0~{@code maxLevel}이면
+     * {@code maxLevel + 1}번. 리드타임은 가동일이라 주말·휴일만큼 달력일이 늘어나므로 2배로 잡는다.
+     *
+     * <p>고정 180일로 적재하던 때, 품목 10만·레벨 4·최대 리드타임 59일 데이터에서 발주일이
+     * 적재 구간 앞으로 나가 MRP 전체가 {@code CalendarException}으로 죽었다. DB에는 캘린더가
+     * 충분히 있었다. 필요한 구간은 데이터가 정한다.
+     */
+    public static int requiredLookbackDays(int maxLevel, int maxLeadTimeDays) {
+        return (Math.max(0, maxLevel) + 1) * Math.max(0, maxLeadTimeDays) * 2;
+    }
+
     public LeadTimeOffsetter(WorkingDayCalculator workingDayCalculator) {
         this.workingDayCalculator =
                 Objects.requireNonNull(workingDayCalculator, "workingDayCalculator must not be null");

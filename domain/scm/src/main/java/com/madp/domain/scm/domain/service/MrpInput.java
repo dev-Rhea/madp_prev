@@ -71,7 +71,7 @@ public final class MrpInput {
         return demandSources.getOrDefault(key, Map.of());
     }
 
-    int maxLevel() {
+    public int maxLevel() {
         return maxLevel;
     }
 
@@ -82,6 +82,16 @@ public final class MrpInput {
      */
     int levelOf(long itemId) {
         return levelByItem.getOrDefault(itemId, 0);
+    }
+
+    /** 기준정보에 있는 리드타임 중 가장 긴 값. 없으면 0. 캘린더 적재 구간을 정할 때 쓴다. */
+    public int maxLeadTimeDays() {
+        return items.values().stream()
+                .map(ItemInfo::leadTimeDays)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(0);
     }
 
     /** 기준정보가 없으면 null. 호출자가 ERR_SC_904로 처리한다. */
