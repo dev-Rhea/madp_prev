@@ -89,6 +89,34 @@ class ModuleDependencyTest {
                     .because("domain/service는 DB·프레임워크 없이 단위 테스트되어야 한다");
 
     /**
+     * 7. 도메인·공통 모듈은 메시징 전송을 모른다 (MSA ④).
+     *
+     * <p>Kafka는 {@code app}(조립 지점)에만 있다. 도메인은 봉투({@code EventEnvelope})와 포트만
+     * 안다 — 같은 프로세스의 리스너든 브로커든 반영 코드가 같은 이유다. 도메인이 Kafka를
+     * 알기 시작하면 전송을 바꿀 때 도메인을 고쳐야 한다.
+     */
+    @ArchTest
+    static final ArchRule 도메인과_공통_모듈은_Kafka를_모른다 =
+            noClasses().that().resideInAnyPackage("com.madp.domain..", "com.madp.common..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "org.apache.kafka..", "org.springframework.kafka..")
+                    .because("전송은 app이 조립한다. 도메인은 봉투와 포트만 안다");
+
+    /**
+     * 8. master 서비스는 다른 도메인을 모른다 (MSA ④).
+     *
+     * <p>master 서비스 프로세스에는 master 모듈과 공통 모듈만 뜬다. 진입점 패키지가 demand ·
+     * production · scm을 참조하면 그 프로세스는 부팅 중에 없는 빈을 찾다 죽는다.
+     */
+    @ArchTest
+    static final ArchRule master_서비스는_다른_도메인을_모른다 =
+            noClasses().that().resideInAPackage("com.madp.masterservice..")
+                    .should().dependOnClassesThat().resideInAnyPackage(
+                            "com.madp.domain.demand..", "com.madp.domain.production..",
+                            "com.madp.domain.scm..")
+                    .because("master 서비스 프로세스에는 master와 공통 모듈만 있다");
+
+    /**
      * 규칙이 실제로 클래스를 보고 있는지 확인한다.
      *
      * <p>패키지 경로를 잘못 적으면 ArchUnit은 <b>0개를 검사하고 통과</b>한다.

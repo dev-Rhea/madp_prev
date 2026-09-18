@@ -1,11 +1,13 @@
 package com.madp.domain.scm.infrastructure.readmodel;
 
+import com.madp.common.event.BomChangedEvent;
 import com.madp.common.event.BomSnapshotEvent;
 import com.madp.common.event.CalendarSnapshotEvent;
 import com.madp.common.event.ItemSnapshotEvent;
 import com.madp.common.event.ProductionPlanSnapshotEvent;
 import com.madp.common.jpa.inbox.EventConsumerGuard.Outcome;
 import com.madp.common.jpa.inbox.EventEnvelope;
+import com.madp.domain.scm.application.LlcRecalculationService;
 import com.madp.domain.scm.infrastructure.inbox.ScmEventGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,12 +51,14 @@ public class ReadModelProjector {
     private final ScmEventGuard guard;
     private final ReadModelStore store;
     private final ObjectMapper objectMapper;
+    private final LlcRecalculationService llcService;
 
     public ReadModelProjector(ScmEventGuard guard, ReadModelStore store,
-                                    ObjectMapper objectMapper) {
+                              ObjectMapper objectMapper, LlcRecalculationService llcService) {
         this.guard = guard;
         this.store = store;
         this.objectMapper = objectMapper;
+        this.llcService = llcService;
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -73,8 +77,16 @@ public class ReadModelProjector {
         }
     }
 
-    /** @return 구독하지 않는 이벤트면 null */
-    Outcome project(EventEnvelope envelope) {
+    /**
+     * 봉투 하나를 반영한다. 같은 프로세스의 봉투는 {@link #on}이, 브로커에서 온 봉투는 Kafka
+     * 소비자가 부른다 — 실패는 그대로 올려 소비자가 재시도하게 한다.
+     *
+     * <p>{@code master.bom.changed}는 Read-Model이 아니라 LLC 표시다. master가 같은 프로세스에
+     * 있을 때는 도메인 이벤트로 바로 전달되므로 봉투로 오지 않고, 떨어져 있을 때만 여기로 온다.
+     *
+     * @return 구독하지 않는 이벤트면 null
+     */
+    public Outcome project(EventEnvelope envelope) {
         return switch (envelope.eventType()) {
             case ItemSnapshotEvent.TYPE -> guard.handle(envelope, store::itemVersion,
                     e -> store.upsertItem(read(e, ItemSnapshotEvent.class)));
@@ -84,6 +96,8 @@ public class ReadModelProjector {
                     e -> store.replaceCalendarMonth(read(e, CalendarSnapshotEvent.class)));
             case ProductionPlanSnapshotEvent.TYPE -> guard.handle(envelope, store::planVersion,
                     e -> store.upsertPlan(read(e, ProductionPlanSnapshotEvent.class)));
+            case BomChangedEvent.TYPE -> guard.handle(envelope, id -> null,
+                    e -> llcService.markDirty(read(e, BomChangedEvent.class)));
             default -> null;
         };
     }

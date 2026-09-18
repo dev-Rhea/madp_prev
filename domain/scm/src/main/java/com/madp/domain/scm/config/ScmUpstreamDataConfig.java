@@ -11,6 +11,7 @@ import com.madp.domain.scm.infrastructure.readmodel.ReadModelItemQueryAdapter;
 import com.madp.domain.scm.infrastructure.readmodel.ReadModelProductionPlanQueryAdapter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -55,10 +56,24 @@ public class ScmUpstreamDataConfig {
         return readModelEnabled ? new ReadModelItemQueryAdapter(jdbc) : sourceItemQueryPort;
     }
 
+    /**
+     * master가 떨어져 있으면({@code madp.master.remote=true}) 원천 BOM 포트가 없다 — 33만 행을
+     * HTTP로 옮기는 구현은 두지 않았다. 그때 Read-Model이 꺼져 있으면 scm이 BOM을 읽을 곳이
+     * 없으므로 부팅을 멈춘다. 첫 MRP에서 알게 되는 것보다 낫다.
+     */
     @Bean(defaultCandidate = false)
     @UpstreamData
-    public BomQueryPort scmBomQueryPort(BomQueryPort sourceBomQueryPort, JdbcTemplate jdbc) {
-        return readModelEnabled ? new ReadModelBomQueryAdapter(jdbc) : sourceBomQueryPort;
+    public BomQueryPort scmBomQueryPort(ObjectProvider<BomQueryPort> sourceBomQueryPort,
+                                        JdbcTemplate jdbc) {
+        if (readModelEnabled) {
+            return new ReadModelBomQueryAdapter(jdbc);
+        }
+        BomQueryPort source = sourceBomQueryPort.getIfAvailable();
+        if (source == null) {
+            throw new IllegalStateException("no BomQueryPort in this process (is master remote?) "
+                    + "— set madp.scm.read-model.enabled=true so scm reads its read model");
+        }
+        return source;
     }
 
     @Bean(defaultCandidate = false)

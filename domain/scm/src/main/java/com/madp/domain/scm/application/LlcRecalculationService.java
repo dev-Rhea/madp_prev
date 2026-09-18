@@ -142,6 +142,16 @@ public class LlcRecalculationService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(BomChangedEvent event) {
+        markDirty(event);
+    }
+
+    /**
+     * BOM 변경을 표시한다. 같은 프로세스에서는 {@link #on}이, master가 떨어져 있으면
+     * Kafka 소비자가 부른다 (MSA ④). 호출자의 트랜잭션에 합류한다 — 소비자는 중복 방어와
+     * 한 트랜잭션으로 묶는다.
+     */
+    @Transactional
+    public void markDirty(BomChangedEvent event) {
         List<Long> affected = new ArrayList<>(event.affectedItemIds());
         affected.add(event.parentItemId());
 
