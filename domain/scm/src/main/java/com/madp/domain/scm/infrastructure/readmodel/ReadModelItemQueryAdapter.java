@@ -20,7 +20,7 @@ import java.util.Optional;
  *       파라미터가 하나라 끊을 필요가 없다</li>
  * </ul>
  *
- * <p>빈이 아니다. {@code ScmMasterDataConfig}가 설정에 따라 이것과 master 구현 중 하나를
+ * <p>빈이 아니다. {@code ScmUpstreamDataConfig}가 설정에 따라 이것과 master 구현 중 하나를
  * scm에 넘긴다.
  */
 public class ReadModelItemQueryAdapter implements ItemQueryPort {

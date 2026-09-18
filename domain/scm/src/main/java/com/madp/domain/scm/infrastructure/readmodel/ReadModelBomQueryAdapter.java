@@ -15,7 +15,7 @@ import java.util.Set;
  * <p>{@code rm_bom}에는 활성 행만 들어 있으므로 활성 조건이 없다. 정렬은 master와 같은
  * (상위, seq) 순에 하위 ID를 동점 기준으로 붙인다.
  *
- * <p>빈이 아니다. {@code ScmMasterDataConfig}가 설정에 따라 넘긴다.
+ * <p>빈이 아니다. {@code ScmUpstreamDataConfig}가 설정에 따라 넘긴다.
  */
 public class ReadModelBomQueryAdapter implements BomQueryPort {
 

@@ -72,10 +72,10 @@ public class MrpOrchestrator {
     private final MrpQuantityPolicy policy;
     private final Clock clock;
 
-    public MrpOrchestrator(ProductionPlanQueryPort productionPlanQueryPort,
-                           @ScmMasterData ItemQueryPort itemQueryPort,
-                           @ScmMasterData BomQueryPort bomQueryPort,
-                           CalendarQueryPort calendarQueryPort,
+    public MrpOrchestrator(@UpstreamData ProductionPlanQueryPort productionPlanQueryPort,
+                           @UpstreamData ItemQueryPort itemQueryPort,
+                           @UpstreamData BomQueryPort bomQueryPort,
+                           @UpstreamData CalendarQueryPort calendarQueryPort,
                            InventoryRepository inventoryRepository,
                            ScheduledReceiptRepository scheduledReceiptRepository,
                            MrpPlanRepository mrpPlanRepository,

@@ -54,7 +54,7 @@ public class MrpResultQueryService {
     private final ItemQueryPort itemQueryPort;
 
     public MrpResultQueryService(MrpQueryRepository queryRepository,
-                                 @ScmMasterData ItemQueryPort itemQueryPort) {
+                                 @UpstreamData ItemQueryPort itemQueryPort) {
         this.queryRepository = queryRepository;
         this.itemQueryPort = itemQueryPort;
     }

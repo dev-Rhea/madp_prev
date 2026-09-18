@@ -67,7 +67,7 @@ public class MrpJobLauncher {
     public MrpJobLauncher(JobOperator jobOperator,
                           Job mrpCalculateJob,
                           MrpPlanRepository mrpPlanRepository,
-                          ProductionPlanQueryPort productionPlanQueryPort,
+                          @UpstreamData ProductionPlanQueryPort productionPlanQueryPort,
                           MrpLock lock,
                           Clock clock) {
         this.jobOperator = jobOperator;

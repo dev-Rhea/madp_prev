@@ -47,7 +47,7 @@ public class LlcRecalculationService {
     private final LowLevelCodeCalculator calculator;
     private final Clock clock;
 
-    public LlcRecalculationService(@ScmMasterData BomQueryPort bomQueryPort,
+    public LlcRecalculationService(@UpstreamData BomQueryPort bomQueryPort,
                                    ItemLlcRepository itemLlcRepository,
                                    LowLevelCodeCalculator calculator,
                                    Clock clock) {
