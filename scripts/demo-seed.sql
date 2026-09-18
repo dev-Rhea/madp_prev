@@ -16,7 +16,11 @@
 
 BEGIN;
 
--- 기존 시연 데이터를 지운다. 두 번 돌리면 UNIQUE 위반이 나기 때문이다
+-- 기존 시연 데이터를 지운다. 두 번 돌리면 UNIQUE 위반이 나기 때문이다.
+-- 계획·오더·수요도 지운다 — 남아 있으면 다음 리허설의 생산순서와 MRP에 섞인다
+DELETE FROM production_db.production_order WHERE item_id BETWEEN 1001 AND 3002;
+DELETE FROM production_db.production_plan  WHERE item_id BETWEEN 1001 AND 3002;
+DELETE FROM demand_db.demand_plan          WHERE item_id BETWEEN 1001 AND 3002;
 DELETE FROM master_db.bom  WHERE parent_item_id BETWEEN 1001 AND 3002;
 DELETE FROM master_db.item WHERE item_id       BETWEEN 1001 AND 3002;
 
@@ -72,7 +76,20 @@ VALUES
     -- ★ 두 레벨에 등장하는 볼트. FOQ 500 + 안전재고 200으로 계산을 풍성하게
     (3002, 'BOLT-M8', '볼트 M8', 'ROH', 'EA', 1, 7,
      'FOQ', 500, 100, NULL, 200, NULL, 0, false,
-     now(), 'DEMO', now(), 'DEMO');
+     now(), 'DEMO', now(), 'DEMO'),
+
+    -- 생산순서 데모용 완제품. BOM이 없어 MRP의 BOLT-M8 숫자에 끼어들지 않는다.
+    -- 색(setup_group)만 다르다 — FG-A(빨강)와 함께 빨강·파랑·흰색이 번갈아 나오게 한다
+    (1002, 'FG-B', '완제품 B', 'FERT', 'EA', 1, 1,
+     'L4L', NULL, NULL, NULL, 0, 'PAINT-BLUE', 0, false, now(), 'DEMO', now(), 'DEMO'),
+    (1003, 'FG-C', '완제품 C', 'FERT', 'EA', 1, 1,
+     'L4L', NULL, NULL, NULL, 0, 'PAINT-WHITE', 0, false, now(), 'DEMO', now(), 'DEMO'),
+    (1004, 'FG-D', '완제품 D', 'FERT', 'EA', 1, 1,
+     'L4L', NULL, NULL, NULL, 0, 'PAINT-RED', 0, false, now(), 'DEMO', now(), 'DEMO'),
+    (1005, 'FG-E', '완제품 E', 'FERT', 'EA', 1, 1,
+     'L4L', NULL, NULL, NULL, 0, 'PAINT-BLUE', 0, false, now(), 'DEMO', now(), 'DEMO'),
+    (1006, 'FG-F', '완제품 F', 'FERT', 'EA', 1, 1,
+     'L4L', NULL, NULL, NULL, 0, 'PAINT-WHITE', 0, false, now(), 'DEMO', now(), 'DEMO');
 
 -- ── BOM ──────────────────────────────────────────────────────────────────
 INSERT INTO master_db.bom
@@ -110,6 +127,20 @@ INSERT INTO scm_db.scheduled_receipt
 VALUES (1, 3002, DATE '2026-09-07', 200, 'PO', 'DEMO-PO-1',
         now(), 'DEMO', now(), 'DEMO')
 ON CONFLICT (receipt_id) DO NOTHING;
+
+-- ── 생산순서 데모용 확정 계획 (조립 1라인) ─────────────────────────────────
+-- 납기 순(EDD)으로 세우면 색이 거의 매번 바뀌도록 짰다. 9/15에는 데모 중 등록하는
+-- FG-A 100대가 더해져 9/15까지 12건이 된다. 하루 합계는 CAPA 500을 넘지 않는다.
+-- API가 아니라 SQL로 확정하므로 확정 이벤트가 없다 — MRP 자동 실행도 없다
+INSERT INTO production_db.production_plan
+    (plant_id, line_id, item_id, plan_date, planned_qty, status, confirmed_at, version,
+     created_at, created_by, updated_at, updated_by)
+SELECT 1, 1, item_id, plan_date, 30, 'CONFIRMED', now(), 0, now(), 'DEMO', now(), 'DEMO'
+FROM (VALUES (1004, DATE '2026-09-10'), (1005, DATE '2026-09-10'), (1006, DATE '2026-09-10'),
+             (1002, DATE '2026-09-11'), (1003, DATE '2026-09-11'), (1004, DATE '2026-09-11'),
+             (1005, DATE '2026-09-14'), (1006, DATE '2026-09-14'),
+             (1002, DATE '2026-09-15'), (1003, DATE '2026-09-15'), (1004, DATE '2026-09-15'))
+     AS p(item_id, plan_date);
 
 -- ── LLC 재계산 표시 ───────────────────────────────────────────────────────
 -- 이미 LLC를 계산한 DB에 다시 넣을 때를 위한 것이다. 새 DB에는 LLC 행이 없어 이
