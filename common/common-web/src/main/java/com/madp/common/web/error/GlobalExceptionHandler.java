@@ -13,6 +13,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -90,6 +92,19 @@ public class GlobalExceptionHandler {
             HttpMediaTypeNotSupportedException e) {
         log.warn("media type not supported: {}", e.getContentType());
         return build(ErrorCode.ERR_SYS_009, null, null);
+    }
+
+    /**
+     * 다른 서비스에 닿지 못함 — 503.
+     *
+     * <p>master가 별도 프로세스로 떨어진 뒤(MSA ④) 생긴 실패다. 연결 거부·타임아웃·상대의 5xx는
+     * 이 서비스의 결함이 아니라 의존 대상이 일시적으로 없는 것이다. 500으로 두면 ERROR 로그가
+     * 쌓이고 호출자는 다시 시도해도 되는지 알 수 없다. 503은 잠시 뒤 다시 하라는 뜻이 분명하다.
+     */
+    @ExceptionHandler({ResourceAccessException.class, HttpServerErrorException.class})
+    public ResponseEntity<ApiResponse<Void>> handleUpstreamUnavailable(Exception e) {
+        log.warn("upstream service unavailable: {}", e.getMessage());
+        return build(ErrorCode.ERR_SYS_003, null, null);
     }
 
     /**
