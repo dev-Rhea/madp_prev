@@ -4,6 +4,7 @@ import com.madp.common.api.MasterSnapshotPort;
 import com.madp.common.api.dto.SnapshotDigest;
 import com.madp.common.event.BomSnapshotEvent;
 import com.madp.domain.master.domain.entity.Item;
+import com.madp.domain.master.domain.entity.Line;
 import com.madp.domain.master.infrastructure.outbox.MasterEventPublisher;
 import com.madp.domain.master.infrastructure.persistence.MasterSnapshotQuery;
 import com.madp.domain.master.infrastructure.persistence.MasterSnapshotQuery.PlantMonth;
@@ -57,11 +58,12 @@ public class MasterSnapshotService implements MasterSnapshotPort {
         int items = replayItems();
         int bomParents = replayBoms();
         int calendarMonths = replayCalendars();
+        int lines = replayLines();
         long elapsed = System.currentTimeMillis() - startedAt;
 
-        log.info("master snapshot replay done: items={}, bomParents={}, calendarMonths={}, {} ms",
-                items, bomParents, calendarMonths, elapsed);
-        return new ReplayResult(items, bomParents, calendarMonths, elapsed);
+        log.info("master snapshot replay done: items={}, bomParents={}, calendarMonths={}, lines={}, {} ms",
+                items, bomParents, calendarMonths, lines, elapsed);
+        return new ReplayResult(items, bomParents, calendarMonths, lines, elapsed);
     }
 
     @Override
@@ -108,6 +110,17 @@ public class MasterSnapshotService implements MasterSnapshotPort {
             total += parents.size();
             after = parents.getLast();
         }
+    }
+
+    /** 라인은 공장당 수십 개라 한 트랜잭션으로 보낸다. */
+    private int replayLines() {
+        Integer count = transaction.execute(status -> {
+            Instant now = Instant.now(clock);
+            List<Line> all = snapshotQuery.allLines();
+            all.forEach(line -> publisher.publish(MasterSnapshots.line(line, now)));
+            return all.size();
+        });
+        return count == null ? 0 : count;
     }
 
     /** 공장·월 수가 수백을 넘지 않아 한 트랜잭션으로 보낸다. */

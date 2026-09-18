@@ -49,6 +49,7 @@ public class MasterServiceConfig {
             "master.item.snapshot",
             "master.bom.snapshot",
             "master.calendar.snapshot",
+            "master.line.snapshot",
             "master.bom.changed"};
 
     @Bean

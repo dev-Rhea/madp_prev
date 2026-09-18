@@ -16,17 +16,19 @@ import java.util.List;
  */
 public interface MasterSnapshotPort {
 
-    /** 품목, BOM 상위 품목, 캘린더(공장·월) 전체의 스냅샷을 재발행한다. */
+    /** 품목, BOM 상위 품목, 캘린더(공장·월), 라인 전체의 스냅샷을 재발행한다. */
     ReplayResult replayAll();
 
-    /** 품목 · BOM · 캘린더의 건수와 체크섬. Read-Model 쪽과 같은 식으로 계산한다. */
+    /** 품목 · BOM · 캘린더 · 라인의 건수와 체크섬. Read-Model 쪽과 같은 식으로 계산한다. */
     List<SnapshotDigest> digest();
 
     /**
      * @param items          재발행한 품목 스냅샷 수 (삭제된 품목 포함)
      * @param bomParents     재발행한 BOM 상위 품목 수
      * @param calendarMonths 재발행한 (공장, 월) 수
+     * @param lines          재발행한 라인 수
      */
-    record ReplayResult(int items, int bomParents, int calendarMonths, long elapsedMillis) {
+    record ReplayResult(int items, int bomParents, int calendarMonths, int lines,
+                        long elapsedMillis) {
     }
 }

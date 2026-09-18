@@ -19,9 +19,12 @@ import com.madp.domain.master.domain.entity.Variant;
 import com.madp.domain.master.domain.entity.Warehouse;
 import com.madp.domain.master.domain.repository.ItemRepository;
 import com.madp.domain.master.domain.repository.MasterRepositories;
+import com.madp.domain.master.infrastructure.outbox.MasterEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -52,6 +55,8 @@ public class MasterDataService {
     private final MasterRepositories.SalesChannels channels;
     private final ItemRepository items;
     private final VariantOptions variantOptions;
+    private final MasterEventPublisher eventPublisher;
+    private final Clock clock;
 
     public MasterDataService(MasterRepositories.Plants plants,
                              MasterRepositories.Lines lines,
@@ -59,7 +64,9 @@ public class MasterDataService {
                              MasterRepositories.Warehouses warehouses,
                              MasterRepositories.SalesChannels channels,
                              ItemRepository items,
-                             VariantOptions variantOptions) {
+                             VariantOptions variantOptions,
+                             MasterEventPublisher eventPublisher,
+                             Clock clock) {
         this.plants = plants;
         this.lines = lines;
         this.variants = variants;
@@ -67,6 +74,8 @@ public class MasterDataService {
         this.channels = channels;
         this.items = items;
         this.variantOptions = variantOptions;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
     }
 
     // ---------- Plant ----------
@@ -106,7 +115,10 @@ public class MasterDataService {
 
         Line line = Line.create(request.plantId(), request.lineCode(), request.name(),
                 request.dailyCapacity(), request.setupGroup());
-        return LineResponse.from(lines.save(line));
+        Line saved = lines.save(line);
+        // production Read-Model용 스냅샷 (MSA ③ 이후). 라인은 CAPA 검증의 기준이다
+        eventPublisher.publish(MasterSnapshots.line(saved, Instant.now(clock)));
+        return LineResponse.from(saved);
     }
 
     public List<LineResponse> findLines(Long plantId, Boolean active) {

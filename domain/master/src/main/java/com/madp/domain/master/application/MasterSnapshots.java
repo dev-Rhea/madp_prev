@@ -3,7 +3,9 @@ package com.madp.domain.master.application;
 import com.madp.common.event.BomSnapshotEvent;
 import com.madp.common.event.CalendarSnapshotEvent;
 import com.madp.common.event.ItemSnapshotEvent;
+import com.madp.common.event.LineSnapshotEvent;
 import com.madp.domain.master.domain.entity.Item;
+import com.madp.domain.master.domain.entity.Line;
 
 import java.time.Instant;
 import java.time.YearMonth;
@@ -42,6 +44,12 @@ final class MasterSnapshots {
     static BomSnapshotEvent bom(Long parentItemId, List<BomSnapshotEvent.Component> components,
                                 Instant snapshotAt) {
         return BomSnapshotEvent.of(parentItemId, components, snapshotAt);
+    }
+
+    static LineSnapshotEvent line(Line line, Instant snapshotAt) {
+        return LineSnapshotEvent.of(line.getId(), line.getPlantId(), line.getLineCode(),
+                line.getName(), line.getDailyCapacity(), line.getSetupGroup(), line.isActive(),
+                snapshotAt);
     }
 
     static CalendarSnapshotEvent calendar(long plantId, YearMonth month,

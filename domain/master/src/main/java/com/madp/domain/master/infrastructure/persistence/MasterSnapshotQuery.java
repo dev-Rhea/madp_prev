@@ -4,6 +4,8 @@ import com.madp.common.api.dto.SnapshotDigest;
 import com.madp.common.event.BomSnapshotEvent;
 import com.madp.common.event.CalendarSnapshotEvent;
 import com.madp.domain.master.domain.entity.Item;
+import com.madp.domain.master.domain.entity.Line;
+import com.madp.domain.master.domain.entity.QLine;
 import com.madp.domain.master.domain.entity.QBom;
 import com.madp.domain.master.domain.entity.QItem;
 import com.madp.domain.master.domain.entity.QProductionCalendar;
@@ -32,6 +34,7 @@ public class MasterSnapshotQuery {
 
     private static final QItem item = QItem.item;
     private static final QBom bom = QBom.bom;
+    private static final QLine line = QLine.line;
     private static final QProductionCalendar calendar = QProductionCalendar.productionCalendar;
 
     private final JPAQueryFactory queryFactory;
@@ -49,6 +52,11 @@ public class MasterSnapshotQuery {
                 .orderBy(item.id.asc())
                 .limit(limit)
                 .fetch();
+    }
+
+    /** 라인 전체. 비활성 라인도 포함한다 — 비활성화도 상태다. */
+    public List<Line> allLines() {
+        return queryFactory.selectFrom(line).orderBy(line.id.asc()).fetch();
     }
 
     /** 활성 구성품이 있는 상위 품목 ID, 오름차순 한 묶음. */
@@ -130,6 +138,7 @@ public class MasterSnapshotQuery {
      *   <li>item — 삭제 포함 전 품목. 버전과 MRP가 읽는 필드</li>
      *   <li>bom — 활성 행</li>
      *   <li>calendar — 등록일 전체</li>
+     *   <li>line — 비활성 포함 전 라인</li>
      * </ul>
      */
     public List<SnapshotDigest> digest() {
@@ -152,6 +161,12 @@ public class MasterSnapshotQuery {
                                calendar_date, is_working_day),
                                ',' ORDER BY plant_id, calendar_date), ''))
                         FROM master_db.production_calendar
+                        """),
+                digestOf("line", """
+                        SELECT count(*), md5(coalesce(string_agg(concat_ws('|', line_id, plant_id,
+                               line_code, name, daily_capacity, setup_group, is_active),
+                               ',' ORDER BY line_id), ''))
+                        FROM master_db.line
                         """));
     }
 
