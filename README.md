@@ -52,14 +52,14 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 
 | | |
 |---|---|
-| **테스트** | 561개 통과 · 0 실패 (+ 통합 테스트 3클래스, Docker 필요) |
-| **소스** | main 249 파일 / 테스트 32 클래스 |
+| **테스트** | 593개 통과 · 0 실패 (+ 통합 테스트 4클래스 54개, Docker 필요) |
+| **소스** | main 274 파일 / 테스트 41 클래스 |
 | **엔드포인트** | 14개 컨트롤러 (`/api/v1/**`) |
 | **ADR** | 22건 |
 
 > **소스 코드만 있는 저장소다.** Gradle 빌드 파일과 인프라 설정은 별도 환경에 있다.
 > 검증은 Gradle 캐시의 jar로 `javac` + JUnit Platform을 직접 돌려서 했다 —
-> **DB·Spring 컨테이너 없이 561개가 도는 것 자체가 설계 제약의 결과다.**
+> **DB·Spring 컨테이너 없이 593개가 도는 것 자체가 설계 제약의 결과다.**
 
 **실제로 실행해 본 것과 아직 못 해 본 것** — 정직하게 적는다.
 
@@ -67,7 +67,8 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 |---|---|
 | N+1 쿼리 수 | **측정됨** — `pg_stat_statements`로 셈. 1만 품목 조립 조회 19,988 → 2, MRP 154.6초 → 12.3초. 재면서 LLC 재계산 N+1(10만 품목 SELECT 99,888 → 5)을 찾아 수정 |
 | 성능 수치 (Before/After) | **배치·인덱스 측정됨** — 품목 10만 MRP 111.7초, `reWriteBatchedInserts` 1.66배 ([perf-report](docs/perf-report.md)). 캐시 Warm 95.2% |
-| Flyway V1~V7 | **실행됨** — 앱 기동 시 Flyway 자동 설정으로 검증·적용, `SchemaMigrationTest` 31/31 (Testcontainers) |
+| Flyway V1~V8 | **실행됨** — 앱 기동 시 Flyway 자동 설정으로 검증·적용, `SchemaMigrationTest` 31/31 (Testcontainers) |
+| 소비자 멱등성 (MSA ②) | **실행됨** — 중복·순서 역전·반영 실패 롤백·동시 전달을 실제 PostgreSQL에서 확인 (`EventConsumerGuardIntegrationTest` 4/4) |
 | 위험도 SQL ↔ Java 대조 | **실행됨** — 처음 돌린 날 8/8 실패(Querydsl `CASE` 파라미터)를 잡았고 수정 후 8/8 |
 | 시퀀스 할당 규칙 | **실행됨** — `SequenceAllocationTest` 11/11 |
 | Spring Batch Job 실행 | **실행됨** — 품목 10만 MRP Job 완료, 메타 테이블 기록·실패 회차 종료 처리 확인 |
