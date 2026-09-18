@@ -156,7 +156,8 @@ public enum ErrorCode {
     ERR_SYS_005(HttpStatus.CONFLICT, "중복 요청입니다"),
     ERR_SYS_006(HttpStatus.TOO_MANY_REQUESTS, "요청이 너무 많습니다"),
     ERR_SYS_007(HttpStatus.NOT_FOUND, "요청한 리소스를 찾을 수 없습니다"),
-    ERR_SYS_008(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 메서드입니다");
+    ERR_SYS_008(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 메서드입니다"),
+    ERR_SYS_009(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Content-Type입니다");
 
     private final HttpStatus httpStatus;
     private final String defaultMessage;

@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -76,6 +77,19 @@ public class GlobalExceptionHandler {
             HttpRequestMethodNotSupportedException e) {
         log.warn("method not supported: {}", e.getMethod());
         return build(ErrorCode.ERR_SYS_008, null, null);
+    }
+
+    /**
+     * {@code Content-Type} 누락·불일치 — 415.
+     *
+     * <p>이게 없으면 마지막 그물에 걸려 500이 된다. 헤더를 빠뜨린 curl 한 줄이 서버 장애로
+     * 기록되고 ERROR 로그가 쌓인다. 데모 리허설에서 {@code -H}를 뺀 요청으로 드러났다.
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMediaTypeNotSupported(
+            HttpMediaTypeNotSupportedException e) {
+        log.warn("media type not supported: {}", e.getContentType());
+        return build(ErrorCode.ERR_SYS_009, null, null);
     }
 
     /**

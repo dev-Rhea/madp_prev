@@ -112,6 +112,13 @@ class ErrorCodeTest {
         }
 
         @Test
+        @DisplayName("Content-Type 불일치는 서버 오류가 아니라 415다")
+        void unsupportedMediaTypeIsClientError() {
+            assertThat(ErrorCode.ERR_SYS_009.httpStatus())
+                    .isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        }
+
+        @Test
         @DisplayName("모든 상태가 4xx 또는 5xx다")
         void allAreErrors() {
             assertThat(ErrorCode.values())
