@@ -39,7 +39,7 @@ public class InventoryService {
 
     public InventoryService(InventoryRepository inventoryRepository,
                             ScheduledReceiptRepository scheduledReceiptRepository,
-                            ItemQueryPort itemQueryPort) {
+                            @ScmMasterData ItemQueryPort itemQueryPort) {
         this.inventoryRepository = inventoryRepository;
         this.scheduledReceiptRepository = scheduledReceiptRepository;
         this.itemQueryPort = itemQueryPort;

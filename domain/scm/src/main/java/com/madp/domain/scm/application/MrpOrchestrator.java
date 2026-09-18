@@ -73,8 +73,8 @@ public class MrpOrchestrator {
     private final Clock clock;
 
     public MrpOrchestrator(ProductionPlanQueryPort productionPlanQueryPort,
-                           ItemQueryPort itemQueryPort,
-                           BomQueryPort bomQueryPort,
+                           @ScmMasterData ItemQueryPort itemQueryPort,
+                           @ScmMasterData BomQueryPort bomQueryPort,
                            CalendarQueryPort calendarQueryPort,
                            InventoryRepository inventoryRepository,
                            ScheduledReceiptRepository scheduledReceiptRepository,
