@@ -1,6 +1,7 @@
 package com.madp.common.jpa.outbox;
 
 import com.madp.common.event.DomainEvent;
+import com.madp.common.jpa.inbox.EventEnvelope;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -58,5 +59,16 @@ public record OutboxRecord(
                 payload,
                 traceId,
                 event.occurredAt());
+    }
+
+    /**
+     * 소비자가 받을 봉투. 릴레이가 이 행을 발행할 때 싣는 것과 같다.
+     *
+     * <p>{@code eventId}를 그대로 넘기는 것이 핵심이다. 재발행돼도 같은 값이라야 소비자의
+     * {@code processed_event}가 중복으로 걸러낸다.
+     */
+    public EventEnvelope toEnvelope() {
+        return new EventEnvelope(eventId, eventType, topic, aggregateType, aggregateId,
+                version, payload, traceId, occurredAt);
     }
 }

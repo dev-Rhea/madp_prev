@@ -2,6 +2,7 @@ package com.madp.common.jpa.outbox;
 
 import com.madp.common.event.BomChangedEvent;
 import com.madp.common.event.DemandPlanConfirmedEvent;
+import com.madp.common.jpa.inbox.EventEnvelope;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +60,22 @@ class OutboxRecordTest {
 
         assertThat(record.version()).isNull();
         assertThat(record.traceId()).isNull();
+    }
+
+    @Test
+    @DisplayName("★ 소비자 봉투가 같은 eventId를 싣는다 — 재발행돼도 중복으로 걸러진다")
+    void envelopeKeepsEventId() {
+        OutboxRecord record = OutboxRecord.of(demandConfirmed(), "{\"a\":1}", "trace-1", ID);
+
+        EventEnvelope envelope = record.toEnvelope();
+
+        assertThat(envelope.eventId()).isEqualTo(ID);
+        assertThat(envelope.topic()).isEqualTo("demand.plan.confirmed");
+        assertThat(envelope.aggregateType()).isEqualTo("demand_plan");
+        assertThat(envelope.aggregateId()).isEqualTo(3018L);
+        assertThat(envelope.version()).isEqualTo(4L);
+        assertThat(envelope.payload()).isEqualTo("{\"a\":1}");
+        assertThat(envelope.traceId()).isEqualTo("trace-1");
     }
 
     @Test
