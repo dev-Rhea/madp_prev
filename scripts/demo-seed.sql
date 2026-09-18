@@ -142,6 +142,16 @@ FROM (VALUES (1004, DATE '2026-09-10'), (1005, DATE '2026-09-10'), (1006, DATE '
              (1002, DATE '2026-09-15'), (1003, DATE '2026-09-15'), (1004, DATE '2026-09-15'))
      AS p(item_id, plan_date);
 
+-- ── ID 시퀀스 맞추기 ──────────────────────────────────────────────────────
+-- 위에서 ID를 직접 넣었으므로 IDENTITY 시퀀스는 1에 머물러 있다. 그대로 두면 리허설 중
+-- API로 BOM을 등록하는 순간 bom_id=1과 부딪혀 500이 난다 — 실제로 그랬다
+SELECT setval(pg_get_serial_sequence('master_db.item', 'item_id'),
+              (SELECT max(item_id) FROM master_db.item));
+SELECT setval(pg_get_serial_sequence('master_db.bom', 'bom_id'),
+              (SELECT max(bom_id) FROM master_db.bom));
+SELECT setval(pg_get_serial_sequence('scm_db.scheduled_receipt', 'receipt_id'),
+              (SELECT max(receipt_id) FROM scm_db.scheduled_receipt));
+
 -- ── LLC 재계산 표시 ───────────────────────────────────────────────────────
 -- 이미 LLC를 계산한 DB에 다시 넣을 때를 위한 것이다. 새 DB에는 LLC 행이 없어 이
 -- UPDATE는 0행을 바꾼다 — 예전에는 그래서 재계산이 안 일어나고 MRP가 완제품 아래를
