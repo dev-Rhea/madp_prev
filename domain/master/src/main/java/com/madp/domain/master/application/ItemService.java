@@ -12,11 +12,14 @@ import com.madp.domain.master.domain.repository.BomRepository;
 import com.madp.domain.master.domain.repository.ItemQueryRepository;
 import com.madp.domain.master.domain.repository.ItemRepository;
 import com.madp.domain.master.domain.vo.ItemSearchCondition;
+import com.madp.domain.master.infrastructure.outbox.MasterEventPublisher;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -35,13 +38,32 @@ public class ItemService {
     private final ItemRepository itemRepository;
     private final ItemQueryRepository itemQueryRepository;
     private final BomRepository bomRepository;
+    private final MasterEventPublisher eventPublisher;
+    private final Clock clock;
 
     public ItemService(ItemRepository itemRepository,
                        ItemQueryRepository itemQueryRepository,
-                       BomRepository bomRepository) {
+                       BomRepository bomRepository,
+                       MasterEventPublisher eventPublisher,
+                       Clock clock) {
         this.itemRepository = itemRepository;
         this.itemQueryRepository = itemQueryRepository;
         this.bomRepository = bomRepository;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
+    }
+
+    /**
+     * 저장하고 스냅샷을 낸다 (MSA ③).
+     *
+     * <p><b>flush가 먼저다.</b> 낙관적 락 버전은 flush 때 올라간다. 그 전에 스냅샷을 만들면
+     * 수정 이벤트가 수정 전 버전을 싣고, 소비자는 이미 가진 버전이라며 버린다 —
+     * 수정이 Read-Model에 영영 닿지 않는다.
+     */
+    private Item saveAndPublish(Item item) {
+        Item saved = itemRepository.saveAndFlush(item);
+        eventPublisher.publish(MasterSnapshots.item(saved, Instant.now(clock)));
+        return saved;
     }
 
     /**
@@ -65,7 +87,7 @@ public class ItemService {
                 .withSetupGroup(request.setupGroup())
                 .withSupplier(request.supplierId());
 
-        return ItemResponse.from(itemRepository.save(item));
+        return ItemResponse.from(saveAndPublish(item));
     }
 
     /**
@@ -87,8 +109,7 @@ public class ItemService {
                 .withSetupGroup(request.setupGroup())
                 .withSupplier(request.supplierId());
 
-        // 변경 감지로 flush된다. save 호출은 불필요하지만, 어댑터를 거치는 편이 의도가 분명하다
-        return ItemResponse.from(itemRepository.save(item));
+        return ItemResponse.from(saveAndPublish(item));
     }
 
     /**
@@ -113,7 +134,7 @@ public class ItemService {
                     .with("reason", "used as a BOM component");
         }
         item.delete();
-        itemRepository.save(item);
+        saveAndPublish(item);
     }
 
     /**

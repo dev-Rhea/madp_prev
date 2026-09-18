@@ -38,6 +38,11 @@ public class ItemRepositoryAdapter implements ItemRepository {
     }
 
     @Override
+    public Item saveAndFlush(Item item) {
+        return jpaRepository.saveAndFlush(item);
+    }
+
+    @Override
     public Optional<Item> findById(Long id) {
         return jpaRepository.findByIdAndDeletedFalse(id);
     }

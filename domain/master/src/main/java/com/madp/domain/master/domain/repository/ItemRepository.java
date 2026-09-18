@@ -18,6 +18,12 @@ public interface ItemRepository {
 
     Item save(Item item);
 
+    /**
+     * 저장하고 바로 flush한다. 낙관적 락 버전이 이 호출 뒤에야 올라간다 —
+     * 버전을 실어 이벤트를 내보내려면 이걸 써야 한다.
+     */
+    Item saveAndFlush(Item item);
+
     /** 삭제되지 않은 품목만. */
     Optional<Item> findById(Long id);
 

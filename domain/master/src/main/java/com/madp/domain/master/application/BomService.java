@@ -13,7 +13,9 @@ import com.madp.domain.master.domain.service.BomCycleException;
 import com.madp.domain.master.domain.service.BomCycleValidator;
 import com.madp.domain.master.domain.service.BomDepthExceededException;
 import com.madp.domain.master.domain.service.BomEdgeProvider;
+import com.madp.domain.master.infrastructure.outbox.MasterEventPublisher;
 import com.madp.domain.master.infrastructure.outbox.MasterOutbox;
+import com.madp.domain.master.infrastructure.persistence.MasterSnapshotQuery;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +53,8 @@ public class BomService {
     private final BomCycleValidator cycleValidator;
     private final ApplicationEventPublisher eventPublisher;
     private final MasterOutbox outbox;
+    private final MasterEventPublisher snapshotPublisher;
+    private final MasterSnapshotQuery snapshotQuery;
     private final Clock clock;
 
     public BomService(BomRepository bomRepository,
@@ -58,12 +62,16 @@ public class BomService {
                       BomCycleValidator cycleValidator,
                       ApplicationEventPublisher eventPublisher,
                       MasterOutbox outbox,
+                      MasterEventPublisher snapshotPublisher,
+                      MasterSnapshotQuery snapshotQuery,
                       Clock clock) {
         this.bomRepository = bomRepository;
         this.itemRepository = itemRepository;
         this.cycleValidator = cycleValidator;
         this.eventPublisher = eventPublisher;
         this.outbox = outbox;
+        this.snapshotPublisher = snapshotPublisher;
+        this.snapshotQuery = snapshotQuery;
         this.clock = clock;
     }
 
@@ -115,6 +123,13 @@ public class BomService {
         // 아웃박스는 이 트랜잭션 안에서, 리스너 전달은 커밋 뒤에 — 둘 다 남긴다 (MSA ①)
         outbox.append(event);
         eventPublisher.publishEvent(event);
+
+        // Read-Model용 스냅샷 (MSA ③). 이번 요청분이 아니라 이 상위의 활성 구성품 전체다 —
+        // 등록은 기존 구성품에 덧붙이므로 요청만 실으면 소비자가 기존 행을 지워버린다.
+        // 조회가 flush를 일으켜 방금 저장한 행까지 읽힌다
+        snapshotPublisher.publish(MasterSnapshots.bom(parentItemId,
+                snapshotQuery.activeComponents(List.of(parentItemId)).get(parentItemId),
+                Instant.now(clock)));
 
         return saved;
     }
