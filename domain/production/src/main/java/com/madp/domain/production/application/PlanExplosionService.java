@@ -53,7 +53,7 @@ public class PlanExplosionService {
     private final ForecastConsumptionCalculator consumptionCalculator;
 
     public PlanExplosionService(DemandPlanQueryPort demandPlanQueryPort,
-                                CalendarQueryPort calendarQueryPort,
+                                @MasterData CalendarQueryPort calendarQueryPort,
                                 ProductionPlanRepository planRepository,
                                 DailyPlanDistributor distributor,
                                 ForecastConsumptionCalculator consumptionCalculator) {

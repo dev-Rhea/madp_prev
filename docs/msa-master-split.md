@@ -97,10 +97,48 @@ curl localhost:8080/api/v1/scm/read-model/reconcile     # inSync: true
 - **demand · production의 HTTP 의존이 가용성의 약점이다.** master가 멈추면 계획 등록이 멈춘다.
   production에도 Read-Model을 두면(ERD PART 2의 `rm_item` · `rm_line` · `rm_calendar_day`) 이
   표의 503이 사라진다. 대신 라인 스냅샷 이벤트가 새로 필요하다. 비용은 위 표의 지연이 아니라
-  가용성이므로, 다음 분리보다 이쪽이 먼저다.
+  가용성이므로, 다음 분리보다 이쪽이 먼저다. → **했다. 아래 "후속" 참고**
 - 릴레이 폴링 500ms가 전파 지연의 대부분이다. 줄이려면 간격이 아니라 CDC(Debezium) 쪽을 본다.
 - DLT가 없다. 세 번 재시도 후 넘긴 레코드는 `/reconcile`이 잡고 `/resync`가 메운다.
 - 스키마는 아직 한 DB, Flyway도 모놀리식이 돌린다. DB를 나눌 때 엔티티 스캔도 나눈다.
+
+## 후속 — production Read-Model (2026-09-18)
+
+위 결론대로 production에 master Read-Model을 두었다. `madp.production.read-model.enabled=true`면
+production이 `production_db.rm_item` · `rm_line` · `rm_calendar_day`를 읽는다.
+
+- master가 라인 생성 때 `master.line.snapshot`을 낸다 (라인에는 버전 컬럼이 없어 스냅샷 시각을 버전으로)
+- 같은 master 이벤트를 scm(`madp-scm`)과 production(`madp-production`)이 **각자의 소비자 그룹**으로
+  받고, 각자의 `processed_event`로 판정한다. 한 그룹이면 파티션이 둘에게 나뉘어 각자 절반만 받는다
+- `/api/v1/production/read-model/{resync,reconcile,status}` — scm과 같은 모양
+
+### master가 꺼졌을 때 (다시)
+
+| 기능 | 이전 | 지금 |
+|---|---|---|
+| MRP · 결과 · 위험도 | 정상 | 정상 |
+| 생산계획 등록 · 확정(→ 자동 MRP) | 503 | **201 / 200** — BOLT-M8 924 / 332 그대로 |
+| 월 → 일 분배 | 503 | **200** |
+| 생산순서 | 503 | **200** — 12건 · 11 → 3 그대로 |
+| 수요계획 등록 | 503 | 503 — demand는 아직 HTTP (품목 존재 확인 한 건) |
+
+### 지연
+
+| | 같은 프로세스 | master HTTP | production Read-Model |
+|---|---|---|---|
+| 생산순서 생성 | 37.8ms | 56.0ms | **26.6ms** |
+| 생산계획 등록 | 22.1ms | 28.2ms | **17.8ms** |
+
+같은 프로세스보다도 빠르다. 같은 스키마 옆 테이블을 JDBC로 읽는 것이, master 저장소를 거쳐
+엔티티를 싣고 DTO로 바꾸는 것보다 가볍다.
+
+### 재구축 (`/resync?rebuild=true`)
+
+리허설 중 production 대조가 품목 10 대 9로 어긋났다. master에서 SQL로 지운 품목(NUT-M8)이
+이벤트 없이 사라져, 처음부터 토픽을 읽은 production 소비자 그룹에만 남은 것이다.
+**재발행은 원천에 있는 행만 다시 보내므로 이런 고아를 지우지 못한다.** `rebuild=true`는
+Read-Model과 처리 기록을 비우고 다시 채운다. 비운 뒤 다시 찰 때까지 읽기는 빈 결과를 본다 —
+대조가 고아를 잡았을 때만 쓰는 운영 작업이다. scm과 production 둘 다에 있다.
 
 ## 하지 않은 것
 

@@ -63,8 +63,8 @@ public class ProductionPlanService {
 
     public ProductionPlanService(ProductionPlanRepository planRepository,
                                  ProductionPlanQueryRepository planQueryRepository,
-                                 LineQueryPort lineQueryPort,
-                                 CalendarQueryPort calendarQueryPort,
+                                 @MasterData LineQueryPort lineQueryPort,
+                                 @MasterData CalendarQueryPort calendarQueryPort,
                                  DemandPlanQueryPort demandPlanQueryPort,
                                  ApplicationEventPublisher eventPublisher,
                                  ProductionOutbox outbox,

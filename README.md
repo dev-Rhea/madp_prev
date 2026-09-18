@@ -52,7 +52,7 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 
 | | |
 |---|---|
-| **테스트** | 596개 통과 · 0 실패 (+ 통합 테스트 5클래스 62개, Docker 필요) |
+| **테스트** | 596개 통과 · 0 실패 (+ 통합 테스트 6클래스 64개, Docker 필요) |
 | **소스** | main 274 파일 / 테스트 41 클래스 |
 | **엔드포인트** | 14개 컨트롤러 (`/api/v1/**`) |
 | **ADR** | 22건 |
@@ -67,10 +67,10 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 |---|---|
 | N+1 쿼리 수 | **측정됨** — `pg_stat_statements`로 셈. 1만 품목 조립 조회 19,988 → 2, MRP 154.6초 → 12.3초. 재면서 LLC 재계산 N+1(10만 품목 SELECT 99,888 → 5)을 찾아 수정 |
 | 성능 수치 (Before/After) | **배치·인덱스 측정됨** — 품목 10만 MRP 111.7초, `reWriteBatchedInserts` 1.66배 ([perf-report](docs/perf-report.md)). 캐시 Warm 95.2% |
-| Flyway V1~V10 | **실행됨** — 앱 기동 시 Flyway 자동 설정으로 검증·적용, `SchemaMigrationTest` 31/31 (Testcontainers) |
+| Flyway V1~V11 | **실행됨** — 앱 기동 시 Flyway 자동 설정으로 검증·적용, `SchemaMigrationTest` 31/31 (Testcontainers) |
 | 소비자 멱등성 (MSA ②) | **실행됨** — 중복·순서 역전·반영 실패 롤백·동시 전달을 실제 PostgreSQL에서 확인 (`EventConsumerGuardIntegrationTest` 4/4) |
 | scm Read-Model (MSA ③) | **실행됨** — 품목·BOM·캘린더·확정 생산계획을 스냅샷 이벤트로만 채우고 `madp.scm.read-model.enabled`로 전환하면 MRP가 다른 모듈 테이블을 읽지 않는다. 품목 1만·10만 DB에서 원천으로 돌린 MRP와 결과 행·Pegging·예외가 전부 일치(160,037 / 1,564,835행, 차이 0). `/reconcile`이 체크섬으로 drift를 잡는다 |
-| master 서비스 분리 (MSA ④) | **실행됨** — master를 별도 프로세스로 띄우고 Kafka(아웃박스 릴레이)·HTTP로 연결. 데모 전 구간이 분리 전과 같은 숫자. master가 꺼져도 MRP는 정상, 계획 등록은 503. 비용·효과는 [msa-master-split](docs/msa-master-split.md) |
+| master 서비스 분리 (MSA ④) | **실행됨** — master를 별도 프로세스로 띄우고 Kafka(아웃박스 릴레이)·HTTP로 연결. 데모 전 구간이 분리 전과 같은 숫자. master가 꺼져도 MRP는 정상. production Read-Model을 켜면 계획 등록·생산순서도 정상(수요계획 등록만 503). 비용·효과는 [msa-master-split](docs/msa-master-split.md) |
 | 위험도 SQL ↔ Java 대조 | **실행됨** — 처음 돌린 날 8/8 실패(Querydsl `CASE` 파라미터)를 잡았고 수정 후 8/8 |
 | 시퀀스 할당 규칙 | **실행됨** — `SequenceAllocationTest` 11/11 |
 | Spring Batch Job 실행 | **실행됨** — 품목 10만 MRP Job 완료, 메타 테이블 기록·실패 회차 종료 처리 확인 |

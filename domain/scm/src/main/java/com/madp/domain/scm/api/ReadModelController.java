@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
@@ -52,11 +53,19 @@ public class ReadModelController {
     /**
      * 동기 처리다. 품목 10만 건이면 분 단위가 걸린다 — 초기 적재나 drift 복구처럼 드물게
      * 부르는 운영 작업이라 배치로 빼지 않았다.
+     *
+     * @param rebuild true면 Read-Model을 비우고 채운다. 대조가 원천에 없는 행(고아)을 잡았을 때만
+     *                쓴다 — 재발행만으로는 그 행이 지워지지 않는다
      */
     // @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/resync")
-    public ApiResponse<Map<String, Object>> resync() {
+    public ApiResponse<Map<String, Object>> resync(
+            @RequestParam(defaultValue = "false") boolean rebuild) {
+        if (rebuild) {
+            store.clear();
+        }
         Map<String, Object> body = new LinkedHashMap<>();
+        body.put("rebuilt", rebuild);
         body.put("master", masterSnapshots.replayAll());
         body.put("productionPlans", productionSnapshots.replayConfirmedPlans());
         body.put("readModel", store.counts());
@@ -80,6 +89,11 @@ public class ReadModelController {
         List<Map<String, Object>> kinds = new ArrayList<>();
         boolean allInSync = true;
         for (SnapshotDigest expected : source) {
+            // 원천이 내는 요약 중 scm이 담지 않는 종류(라인 등)는 대조하지 않는다.
+            // scm 쪽 요약은 자기가 담는 네 종류를 항상 내므로, 빠진 종류는 여기서만 생긴다
+            if (!projected.containsKey(expected.kind())) {
+                continue;
+            }
             SnapshotDigest actual = projected.get(expected.kind());
             boolean inSync = actual != null
                     && actual.count() == expected.count()

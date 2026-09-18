@@ -320,7 +320,7 @@ class ScmReadModelIntegrationTest extends IntegrationTestSupport {
         registerBom(fg, rm);
         productionPlanService.confirm(createPlan(fg));
 
-        readModelController.resync();
+        readModelController.resync(false);
         assertThat(readModelController.reconcile().data()).containsEntry("inSync", true);
 
         // 이벤트 하나가 유실된 상태를 만든다
@@ -332,7 +332,7 @@ class ScmReadModelIntegrationTest extends IntegrationTestSupport {
                 .extracting(kind -> kind.get("kind"))
                 .containsExactly("item");
 
-        readModelController.resync();
+        readModelController.resync(false);
         assertThat(readModelController.reconcile().data()).containsEntry("inSync", true);
     }
 }

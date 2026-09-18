@@ -211,6 +211,20 @@ public class ReadModelStore {
                 """);
     }
 
+    /**
+     * Read-Model을 비운다 — 재구축({@code /resync?rebuild=true}) 전용.
+     *
+     * <p>재발행은 원천에 <b>있는</b> 행만 다시 보낸다. 원천에서 이벤트 없이 사라진 행(SQL로
+     * 지운 시드 등)은 Read-Model에 고아로 남고 재발행으로는 지워지지 않는다. 대조가 그것을 잡으면
+     * 비우고 다시 채운다. 처리 기록도 비운다 — 남겨 두면 재발행된 이벤트가 새 ID라 상관없지만,
+     * 같은 이벤트가 브로커에서 재전달될 때 반영되지 않는다.
+     *
+     * <p>비운 뒤 다시 찰 때까지 이 Read-Model을 읽는 요청은 빈 결과를 본다. 운영 작업이다.
+     */
+    public void clear() {
+        jdbc.execute("TRUNCATE scm_db.rm_item, scm_db.rm_bom, scm_db.rm_bom_snapshot, scm_db.rm_calendar_day, scm_db.rm_calendar_snapshot, scm_db.rm_production_plan, scm_db.processed_event");
+    }
+
     private Timestamp now() {
         return Timestamp.from(Instant.now(clock));
     }

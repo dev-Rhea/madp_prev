@@ -56,7 +56,7 @@ public class ProductionSequenceService {
 
     public ProductionSequenceService(ProductionPlanQueryRepository planQueryRepository,
                                      ProductionOrderRepository orderRepository,
-                                     ItemQueryPort itemQueryPort,
+                                     @MasterData ItemQueryPort itemQueryPort,
                                      ProductionSequencer sequencer) {
         this.planQueryRepository = planQueryRepository;
         this.orderRepository = orderRepository;
