@@ -10,15 +10,21 @@ import com.madp.domain.master.api.dto.CalendarDtos.CalendarBulkRequest;
 import com.madp.domain.master.domain.entity.ProductionCalendar;
 import com.madp.domain.master.domain.repository.MasterRepositories;
 import com.madp.domain.master.domain.repository.ProductionCalendarRepository;
+import com.madp.domain.master.infrastructure.outbox.MasterEventPublisher;
+import com.madp.domain.master.infrastructure.persistence.MasterSnapshotQuery;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * 생산 캘린더 등록·조회, 그리고 {@link CalendarQueryPort} 구현.
@@ -42,13 +48,22 @@ public class CalendarService implements CalendarQueryPort {
     private final ProductionCalendarRepository calendarRepository;
     private final MasterRepositories.Plants plants;
     private final CalendarSnapshotLoader snapshotLoader;
+    private final MasterEventPublisher eventPublisher;
+    private final MasterSnapshotQuery snapshotQuery;
+    private final Clock clock;
 
     public CalendarService(ProductionCalendarRepository calendarRepository,
                            MasterRepositories.Plants plants,
-                           CalendarSnapshotLoader snapshotLoader) {
+                           CalendarSnapshotLoader snapshotLoader,
+                           MasterEventPublisher eventPublisher,
+                           MasterSnapshotQuery snapshotQuery,
+                           Clock clock) {
         this.calendarRepository = calendarRepository;
         this.plants = plants;
         this.snapshotLoader = snapshotLoader;
+        this.eventPublisher = eventPublisher;
+        this.snapshotQuery = snapshotQuery;
+        this.clock = clock;
     }
 
     /**
@@ -90,7 +105,18 @@ public class CalendarService implements CalendarQueryPort {
             entities.add(ProductionCalendar.create(
                     plantId, day.date(), day.isWorkingDay(), day.shift(), day.dayType()));
         }
-        return calendarRepository.saveAll(entities).size();
+        int saved = calendarRepository.saveAll(entities).size();
+
+        // Read-Model용 스냅샷 (MSA ③). 요청에 걸린 달마다 그 달 전체를 보낸다 —
+        // 일부 날짜만 등록·정정해도 소비자는 달 단위로 통째 교체한다
+        Set<YearMonth> months = new TreeSet<>();
+        dates.forEach(date -> months.add(YearMonth.from(date)));
+        Instant now = Instant.now(clock);
+        for (YearMonth month : months) {
+            eventPublisher.publish(MasterSnapshots.calendar(plantId, month,
+                    snapshotQuery.calendarDays(plantId, month), now));
+        }
+        return saved;
     }
 
     /**

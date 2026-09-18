@@ -1,13 +1,19 @@
 package com.madp.domain.master.infrastructure.persistence;
 
+import com.madp.common.api.dto.SnapshotDigest;
 import com.madp.common.event.BomSnapshotEvent;
+import com.madp.common.event.CalendarSnapshotEvent;
 import com.madp.domain.master.domain.entity.Item;
 import com.madp.domain.master.domain.entity.QBom;
 import com.madp.domain.master.domain.entity.QItem;
+import com.madp.domain.master.domain.entity.QProductionCalendar;
 import com.querydsl.core.Tuple;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -26,11 +32,14 @@ public class MasterSnapshotQuery {
 
     private static final QItem item = QItem.item;
     private static final QBom bom = QBom.bom;
+    private static final QProductionCalendar calendar = QProductionCalendar.productionCalendar;
 
     private final JPAQueryFactory queryFactory;
+    private final JdbcTemplate jdbc;
 
-    public MasterSnapshotQuery(JPAQueryFactory queryFactory) {
+    public MasterSnapshotQuery(JPAQueryFactory queryFactory, JdbcTemplate jdbc) {
         this.queryFactory = queryFactory;
+        this.jdbc = jdbc;
     }
 
     /** ID 순으로 한 묶음. 삭제된 품목도 포함한다 — 삭제도 스냅샷으로 전해야 한다. */
@@ -81,5 +90,75 @@ public class MasterSnapshotQuery {
                     row.get(bom.seq)));
         }
         return byParent;
+    }
+
+    /** 캘린더가 등록된 (공장, 월) 전체. */
+    public List<PlantMonth> calendarMonths() {
+        return jdbc.query("""
+                        SELECT DISTINCT plant_id, to_char(calendar_date, 'YYYY-MM') AS ym
+                        FROM master_db.production_calendar
+                        ORDER BY plant_id, ym
+                        """,
+                (rs, n) -> new PlantMonth(rs.getLong(1), YearMonth.parse(rs.getString(2))));
+    }
+
+    /**
+     * 한 달의 등록일. 미등록일은 빠진다.
+     *
+     * <p>JDBC가 아니라 JPQL이다 — 같은 트랜잭션에서 방금 저장한 캘린더를 읽어야 하는데,
+     * JPA 쪽 쓰기는 JPQL 조회가 일으키는 flush로만 DB에 내려간다.
+     */
+    public List<CalendarSnapshotEvent.Day> calendarDays(long plantId, YearMonth month) {
+        LocalDate from = month.atDay(1);
+        LocalDate to = month.atEndOfMonth();
+        return queryFactory.select(calendar.id.calendarDate, calendar.workingDay)
+                .from(calendar)
+                .where(calendar.id.plantId.eq(plantId)
+                        .and(calendar.id.calendarDate.between(from, to)))
+                .orderBy(calendar.id.calendarDate.asc())
+                .fetch().stream()
+                .map(row -> new CalendarSnapshotEvent.Day(
+                        row.get(calendar.id.calendarDate), row.get(calendar.workingDay)))
+                .toList();
+    }
+
+    /**
+     * 대조용 요약. <b>식이 scm의 {@code ReadModelStore.digest()}와 글자 그대로 같아야 한다</b> —
+     * 테이블과 필터만 다르다.
+     *
+     * <ul>
+     *   <li>item — 삭제 포함 전 품목. 버전과 MRP가 읽는 필드</li>
+     *   <li>bom — 활성 행</li>
+     *   <li>calendar — 등록일 전체</li>
+     * </ul>
+     */
+    public List<SnapshotDigest> digest() {
+        return List.of(
+                digestOf("item", """
+                        SELECT count(*), md5(coalesce(string_agg(concat_ws('|', item_id, version,
+                               is_deleted, item_code, item_type, lead_time_days, lot_sizing_policy,
+                               lot_size, poq_periods, moq, rounding_value, safety_stock, setup_group),
+                               ',' ORDER BY item_id), ''))
+                        FROM master_db.item
+                        """),
+                digestOf("bom", """
+                        SELECT count(*), md5(coalesce(string_agg(concat_ws('|', parent_item_id,
+                               child_item_id, qty_per_unit, scrap_rate, seq),
+                               ',' ORDER BY parent_item_id, child_item_id), ''))
+                        FROM master_db.bom WHERE is_active
+                        """),
+                digestOf("calendar", """
+                        SELECT count(*), md5(coalesce(string_agg(concat_ws('|', plant_id,
+                               calendar_date, is_working_day),
+                               ',' ORDER BY plant_id, calendar_date), ''))
+                        FROM master_db.production_calendar
+                        """));
+    }
+
+    private SnapshotDigest digestOf(String kind, String sql) {
+        return jdbc.queryForObject(sql, (rs, n) -> new SnapshotDigest(kind, rs.getLong(1), rs.getString(2)));
+    }
+
+    public record PlantMonth(long plantId, YearMonth month) {
     }
 }

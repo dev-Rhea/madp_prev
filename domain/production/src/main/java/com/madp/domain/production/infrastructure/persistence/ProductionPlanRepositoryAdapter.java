@@ -23,6 +23,11 @@ public class ProductionPlanRepositoryAdapter implements ProductionPlanRepository
     }
 
     @Override
+    public ProductionPlan saveAndFlush(ProductionPlan plan) {
+        return jpaRepository.saveAndFlush(plan);
+    }
+
+    @Override
     public List<ProductionPlan> saveAll(List<ProductionPlan> plans) {
         return jpaRepository.saveAll(plans);
     }

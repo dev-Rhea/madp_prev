@@ -140,13 +140,16 @@ public class ProductionPlan extends BaseTimeEntity {
     }
 
     /**
-     * 확정 → MRP 트리거.
+     * 확정. 이벤트는 {@link #confirmedEvent()}로 따로 만든다.
+     *
+     * <p>여기서 이벤트를 만들어 돌려주던 때는 버전이 확정 전 값이었다 — 낙관적 락 버전은
+     * flush 때 올라간다. 호출자가 저장·flush한 뒤에 이벤트를 만들어야 봉투의 버전이 맞다.
      *
      * @param confirmedAt 확정 시각 (UTC)
      * @throws BusinessException     이미 확정됨 (ERR_PP_012)
      * @throws IllegalStateException 영속화 전 호출
      */
-    public ProductionPlanConfirmedEvent confirm(Instant confirmedAt) {
+    public void confirm(Instant confirmedAt) {
         if (id == null) {
             throw new IllegalStateException(
                     "cannot confirm a production plan that was never persisted");
@@ -156,7 +159,17 @@ public class ProductionPlan extends BaseTimeEntity {
         }
         this.status = ProductionPlanStatus.CONFIRMED;
         this.confirmedAt = confirmedAt;
+    }
 
+    /**
+     * 확정 이벤트 — MRP 트리거. flush 뒤에 불러야 버전이 확정 후 값이다.
+     *
+     * @throws IllegalStateException 확정 전 호출
+     */
+    public ProductionPlanConfirmedEvent confirmedEvent() {
+        if (!status.isConfirmed()) {
+            throw new IllegalStateException("production plan " + id + " is not confirmed");
+        }
         return new ProductionPlanConfirmedEvent(
                 id, version, plantId, lineId, itemId, variantId,
                 planDate, plannedQty, confirmedAt);

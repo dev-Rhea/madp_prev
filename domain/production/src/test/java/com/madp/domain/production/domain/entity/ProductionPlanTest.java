@@ -112,7 +112,8 @@ class ProductionPlanTest {
         void confirm() {
             ProductionPlan plan = persisted(2001L);
 
-            ProductionPlanConfirmedEvent event = plan.confirm(NOW);
+            plan.confirm(NOW);
+            ProductionPlanConfirmedEvent event = plan.confirmedEvent();
 
             assertThat(plan.getStatus()).isEqualTo(ProductionPlanStatus.CONFIRMED);
             assertThat(plan.getConfirmedAt()).isEqualTo(NOW);
@@ -122,6 +123,16 @@ class ProductionPlanTest {
                     .as("MRP의 소요일 기준이 된다")
                     .isEqualTo(SEP_15);
             assertThat(event.plannedQty()).isEqualByComparingTo("476");
+        }
+
+        @Test
+        @DisplayName("확정 전에는 확정 이벤트를 만들 수 없다 — 저장·flush 뒤에 만들어야 버전이 맞다")
+        void eventRequiresConfirmation() {
+            ProductionPlan plan = persisted(2001L);
+
+            assertThatThrownBy(plan::confirmedEvent)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("not confirmed");
         }
 
         @Test

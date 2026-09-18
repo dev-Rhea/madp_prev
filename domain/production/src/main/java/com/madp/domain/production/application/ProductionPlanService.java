@@ -19,6 +19,7 @@ import com.madp.domain.production.domain.repository.ProductionPlanQueryRepositor
 import com.madp.domain.production.domain.repository.ProductionPlanRepository;
 import com.madp.domain.production.domain.vo.CapacityWarning;
 import com.madp.domain.production.domain.vo.ProductionPlanSearchCondition;
+import com.madp.domain.production.infrastructure.outbox.ProductionEventPublisher;
 import com.madp.domain.production.infrastructure.outbox.ProductionOutbox;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -57,6 +58,7 @@ public class ProductionPlanService {
     private final DemandPlanQueryPort demandPlanQueryPort;
     private final ApplicationEventPublisher eventPublisher;
     private final ProductionOutbox outbox;
+    private final ProductionEventPublisher snapshotPublisher;
     private final Clock clock;
 
     public ProductionPlanService(ProductionPlanRepository planRepository,
@@ -66,6 +68,7 @@ public class ProductionPlanService {
                                  DemandPlanQueryPort demandPlanQueryPort,
                                  ApplicationEventPublisher eventPublisher,
                                  ProductionOutbox outbox,
+                                 ProductionEventPublisher snapshotPublisher,
                                  Clock clock) {
         this.planRepository = planRepository;
         this.planQueryRepository = planQueryRepository;
@@ -74,6 +77,7 @@ public class ProductionPlanService {
         this.demandPlanQueryPort = demandPlanQueryPort;
         this.eventPublisher = eventPublisher;
         this.outbox = outbox;
+        this.snapshotPublisher = snapshotPublisher;
         this.clock = clock;
     }
 
@@ -131,13 +135,22 @@ public class ProductionPlanService {
     public ProductionPlanResponse confirm(Long planId) {
         ProductionPlan plan = getOrThrow(planId);
 
-        ProductionPlanConfirmedEvent event = plan.confirm(Instant.now(clock));
-        planRepository.save(plan);
+        Instant now = Instant.now(clock);
+        plan.confirm(now);
+        // flush가 먼저다 — 버전이 여기서 올라가야 두 이벤트 모두 확정 후 버전을 싣는다
+        ProductionPlan saved = planRepository.saveAndFlush(plan);
+
+        // Read-Model 스냅샷을 확정 이벤트보다 먼저 낸다 (MSA ③). 둘 다 커밋 뒤 발행 순서대로
+        // 전달되므로, scm이 Read-Model을 읽도록 켜져 있어도 MRP 트리거가 돌 때는 이 계획이
+        // 이미 반영돼 있다
+        snapshotPublisher.publish(ProductionSnapshots.plan(saved, now));
+
+        ProductionPlanConfirmedEvent event = saved.confirmedEvent();
         // 아웃박스는 이 트랜잭션 안에서, 리스너 전달은 커밋 뒤에 — 둘 다 남긴다 (MSA ①)
         outbox.append(event);
         eventPublisher.publishEvent(event);
 
-        return ProductionPlanResponse.from(plan);
+        return ProductionPlanResponse.from(saved);
     }
 
     public ProductionPlanResponse get(Long planId) {

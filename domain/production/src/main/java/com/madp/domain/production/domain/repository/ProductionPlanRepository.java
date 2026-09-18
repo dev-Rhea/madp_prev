@@ -10,6 +10,9 @@ public interface ProductionPlanRepository {
 
     ProductionPlan save(ProductionPlan plan);
 
+    /** 저장하고 바로 flush한다. 버전을 실어 이벤트를 내보내려면 이걸 써야 한다. */
+    ProductionPlan saveAndFlush(ProductionPlan plan);
+
     List<ProductionPlan> saveAll(List<ProductionPlan> plans);
 
     Optional<ProductionPlan> findById(Long id);
