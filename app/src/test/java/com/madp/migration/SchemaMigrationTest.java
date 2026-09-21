@@ -58,13 +58,13 @@ class SchemaMigrationTest extends IntegrationTestSupport {
     class History {
 
         @Test
-        @DisplayName("★ V1~V11이 전부 성공으로 적용됐다")
+        @DisplayName("★ V1~V12가 전부 성공으로 적용됐다")
         void allMigrationsApplied() {
             List<String> versions = jdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
                     String.class);
 
-            assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+            assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
         }
 
         @Test

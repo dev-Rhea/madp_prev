@@ -49,7 +49,7 @@ public class DemandPlanService {
 
     public DemandPlanService(DemandPlanRepository demandPlanRepository,
                              DemandPlanQueryRepository demandPlanQueryRepository,
-                             ItemQueryPort itemQueryPort,
+                             @MasterData ItemQueryPort itemQueryPort,
                              ApplicationEventPublisher eventPublisher,
                              DemandOutbox outbox,
                              Clock clock) {

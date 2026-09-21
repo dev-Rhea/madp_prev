@@ -2,6 +2,7 @@ package com.madp.remote.master;
 
 import com.madp.common.jpa.inbox.EventConsumerGuard.Outcome;
 import com.madp.common.jpa.inbox.EventEnvelope;
+import com.madp.domain.demand.infrastructure.readmodel.DemandReadModelProjector;
 import com.madp.domain.production.infrastructure.readmodel.ProductionReadModelProjector;
 import com.madp.domain.scm.infrastructure.readmodel.ReadModelProjector;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -25,13 +26,13 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
 
 /**
- * master 이벤트 소비 (MSA ④). master가 별도 프로세스일 때 scm · production Read-Model과
- * LLC 표시가 이 경로로 들어온다.
+ * master 이벤트 소비 (MSA ④). master가 별도 프로세스일 때 scm · production · demand의
+ * Read-Model과 LLC 표시가 이 경로로 들어온다.
  *
- * <h2>소비자 그룹이 둘이다</h2>
- * scm({@code madp-scm})과 production({@code madp-production})은 서로 다른 서비스라 같은
- * 레코드를 각자 한 번씩 받는다. 한 그룹으로 묶으면 파티션이 둘에게 나뉘어 각자 절반만 받는다.
- * 지금은 한 프로세스에 있지만, 떼어 낼 때 그룹을 바꾸면 오프셋이 처음부터 다시 시작된다 —
+ * <h2>소비자 그룹이 셋이다</h2>
+ * scm({@code madp-scm}) · production({@code madp-production}) · demand({@code madp-demand})는
+ * 서로 다른 서비스라 같은 레코드를 각자 한 번씩 받는다. 한 그룹으로 묶으면
+ * 파티션이 셋에게 나뉘어 각자 일부만 받는다. 지금은 한 프로세스에 있지만, 떼어 낼 때 그룹을 바꾸면 오프셋이 처음부터 다시 시작된다 —
  * 처음부터 나눠 둔다.
  *
  * <p>하는 일은 봉투를 되살려 {@link ReadModelProjector}에 넘기는 것뿐이다. 같은 프로세스에서
@@ -61,16 +62,20 @@ public class MasterEventConsumer {
 
     static final String GROUP = "madp-scm";
     static final String PRODUCTION_GROUP = "madp-production";
+    static final String DEMAND_GROUP = "madp-demand";
 
     private final ReadModelProjector projector;
     private final ProductionReadModelProjector productionProjector;
+    private final DemandReadModelProjector demandProjector;
     private final ObjectMapper objectMapper;
 
     public MasterEventConsumer(ReadModelProjector projector,
                                ProductionReadModelProjector productionProjector,
+                               DemandReadModelProjector demandProjector,
                                ObjectMapper objectMapper) {
         this.projector = projector;
         this.productionProjector = productionProjector;
+        this.demandProjector = demandProjector;
         this.objectMapper = objectMapper;
     }
 
@@ -124,6 +129,15 @@ public class MasterEventConsumer {
         EventEnvelope envelope = objectMapper.readValue(record.value(), EventEnvelope.class);
         Outcome outcome = productionProjector.project(envelope);
         log.debug("production {} {} partition={} offset={} -> {}", record.topic(), record.key(),
+                record.partition(), record.offset(), outcome);
+    }
+
+    /** demand Read-Model. demand가 묻는 것은 품목 존재 하나뿐이다. */
+    @KafkaListener(groupId = DEMAND_GROUP, topics = "master.item.snapshot")
+    public void onForDemand(ConsumerRecord<String, String> record) {
+        EventEnvelope envelope = objectMapper.readValue(record.value(), EventEnvelope.class);
+        Outcome outcome = demandProjector.project(envelope);
+        log.debug("demand {} {} partition={} offset={} -> {}", record.topic(), record.key(),
                 record.partition(), record.offset(), outcome);
     }
 }
