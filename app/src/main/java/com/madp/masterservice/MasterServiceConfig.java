@@ -1,5 +1,6 @@
 package com.madp.masterservice;
 
+import com.madp.common.jpa.inbox.EventEnvelope;
 import com.madp.common.jpa.outbox.OutboxRelay;
 import com.madp.domain.master.domain.entity.Plant;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -17,13 +18,19 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.ZoneId;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * master 서비스의 인프라 — 시계, Kafka producer, 아웃박스 릴레이.
@@ -112,26 +119,79 @@ public class MasterServiceConfig {
                 batchSize);
     }
 
-    /** 폴링 릴레이. 끝나야 다음이 시작한다 — 두 회차가 겹치지 않는다. */
     @Bean
-    public RelayScheduler relayScheduler(OutboxRelay masterOutboxRelay) {
-        return new RelayScheduler(masterOutboxRelay);
+    public RelayScheduler relayScheduler(
+            OutboxRelay masterOutboxRelay,
+            @Value("${madp.outbox.relay.kick-on-commit:true}") boolean kickOnCommit) {
+        return new RelayScheduler(masterOutboxRelay, kickOnCommit);
     }
 
-    public static class RelayScheduler {
+    /**
+     * 릴레이를 언제 돌릴지 — 커밋 직후, 그리고 주기적으로.
+     *
+     * <h2>커밋 직후 깨운다</h2>
+     * 아웃박스를 쓰는 것도 이 프로세스다. {@code MasterEventPublisher}가 커밋 뒤 봉투를
+     * 애플리케이션 이벤트로도 내므로, 그것을 받아 바로 릴레이를 돌린다. 폴링만 하면 커밋부터
+     * 발행까지 평균 간격의 절반을 기다린다 — 실측에서 전파 지연의 90%가 이 대기였다
+     * ({@code docs/msa-master-split.md} "CDC 검토").
+     *
+     * <h2>폴링은 남긴다</h2>
+     * 깨우기는 커밋 뒤 메모리 안의 신호라 잃을 수 있다 — 발행 실패 뒤의 재시도, 신호 직후
+     * 프로세스 종료, SQL로 직접 넣은 행. 폴링이 그것을 줍는다. 전달 보장은 여전히 아웃박스와
+     * 폴링이 지고, 깨우기는 지연만 줄인다.
+     *
+     * <h2>한 번에 하나</h2>
+     * 두 회차가 겹치면 {@code SKIP LOCKED} 때문에 뒤 회차가 앞 회차가 잡은 행을 건너뛰고 그 뒤를
+     * 먼저 보낸다 — 같은 애그리거트의 순서가 뒤집힌다. 폴링과 깨우기가 같은 잠금을 쓴다.
+     * 깨우기는 합쳐진다: 재발행으로 커밋이 몰려도 대기 중인 깨우기는 하나뿐이다.
+     */
+    public static class RelayScheduler implements AutoCloseable {
 
         private final OutboxRelay relay;
+        private final boolean kickOnCommit;
+        private final ReentrantLock lock = new ReentrantLock();
+        private final AtomicBoolean kickPending = new AtomicBoolean();
+        private final ExecutorService kicker = Executors.newSingleThreadExecutor(
+                Thread.ofPlatform().name("outbox-relay-kick").daemon().factory());
 
-        RelayScheduler(OutboxRelay relay) {
+        RelayScheduler(OutboxRelay relay, boolean kickOnCommit) {
             this.relay = relay;
+            this.kickOnCommit = kickOnCommit;
         }
 
         @Scheduled(fixedDelayString = "${madp.outbox.relay.interval-ms:500}")
         public void relay() {
-            int relayed = relay.drain();
-            if (relayed > 0) {
-                log.debug("relayed {} outbox rows to kafka", relayed);
+            drain("poll");
+        }
+
+        @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+        public void onCommitted(EventEnvelope committed) {
+            if (kickOnCommit && kickPending.compareAndSet(false, true)) {
+                kicker.execute(() -> {
+                    // 먼저 내려 둔다 — 도는 동안 커밋된 것은 다음 깨우기가 맡는다
+                    kickPending.set(false);
+                    drain("kick");
+                });
             }
+        }
+
+        private void drain(String trigger) {
+            lock.lock();
+            try {
+                int relayed = relay.drain();
+                if (relayed > 0) {
+                    log.debug("relayed {} outbox rows to kafka ({})", relayed, trigger);
+                }
+            } catch (RuntimeException e) {
+                log.warn("outbox relay failed ({}), polling will retry: {}", trigger, e.toString());
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        @Override
+        public void close() {
+            kicker.shutdownNow();
         }
     }
 }
