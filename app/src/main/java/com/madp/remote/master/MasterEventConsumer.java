@@ -1,13 +1,12 @@
 package com.madp.remote.master;
 
-import com.madp.common.jpa.inbox.EventConsumerGuard.Outcome;
-import com.madp.common.jpa.inbox.EventEnvelope;
-import com.madp.domain.demand.infrastructure.readmodel.DemandReadModelProjector;
-import com.madp.domain.production.infrastructure.readmodel.ProductionReadModelProjector;
-import com.madp.domain.scm.infrastructure.readmodel.ReadModelProjector;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,15 +14,21 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.annotation.EnableKafka;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
-import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.util.backoff.FixedBackOff;
-import tools.jackson.databind.ObjectMapper;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConsumerAwareRecordRecoverer;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 
+import java.time.Duration;
 import java.util.Map;
+
+import static com.madp.remote.master.MasterConsumerGroups.DEMAND;
+import static com.madp.remote.master.MasterConsumerGroups.PRODUCTION;
+import static com.madp.remote.master.MasterConsumerGroups.SCM;
 
 /**
  * master 이벤트 소비 (MSA ④). master가 별도 프로세스일 때 scm · production · demand의
@@ -35,14 +40,23 @@ import java.util.Map;
  * 파티션이 셋에게 나뉘어 각자 일부만 받는다. 지금은 한 프로세스에 있지만, 떼어 낼 때 그룹을 바꾸면 오프셋이 처음부터 다시 시작된다 —
  * 처음부터 나눠 둔다.
  *
- * <p>하는 일은 봉투를 되살려 {@link ReadModelProjector}에 넘기는 것뿐이다. 같은 프로세스에서
- * 커밋 뒤 받던 것과 <b>같은 봉투, 같은 반영 코드</b>다 — MSA ③에서 봉투를 먼저 만들어 둔 이유다.
+ * <p>이 클래스는 소비자·DLT 인프라만 만든다. 리스너는 {@link MasterEventListeners}에 있다 —
+ * 설정 클래스가 반영 코드를 생성자로 받으면, 그 반영 코드를 부르는 DLT 재처리 빈이 아직
+ * 만들어지는 중인 설정 클래스를 다시 찾게 된다(순환).
  *
  * <h2>최소 한 번</h2>
  * 오프셋은 반영이 끝난 뒤 커밋된다. 반영 도중 죽으면 같은 레코드가 다시 오고, 중복은
- * {@code processed_event}가 걸러낸다 (MSA ②). 반영이 예외를 던지면 1초 간격으로 세 번
- * 다시 시도하고, 그래도 실패하면 로그를 남기고 넘어간다 — 한 레코드가 파티션 전체를 세우지
- * 않게. 넘어간 레코드는 {@code /reconcile}이 잡고 {@code /resync}가 메운다. DLT는 아직 없다.
+ * {@code processed_event}가 걸러낸다 (MSA ②).
+ *
+ * <h2>실패 — DLT</h2>
+ * 반영이 실패하면 {@link DeadLetters}의 분류대로 다시 시도하거나 그룹의 DLT
+ * ({@code <그룹>.dlt})로 보내고 다음 레코드로 넘어간다. 한 레코드가 파티션 전체를 세우지 않게
+ * 하되, 넘긴 것을 로그에만 남기지 않는다. 오프셋은 DLT 발행이 확인된 뒤에 커밋되므로 DLT로도
+ * 못 보내면 넘어가지 않는다. 재처리는 {@link DeadLetterController}.
+ *
+ * <p>DLT가 생기기 전에는 세 번 실패한 레코드를 로그로만 남기고 {@code /reconcile}이 잡기를
+ * 기다렸다. 상태 스냅샷은 그렇게 메울 수 있지만 {@code master.bom.changed}는 상태가 아니라
+ * 사건이라 재발행으로 되살아나지 않는다 — 잃으면 LLC 재계산 표시가 영영 빠진다.
  *
  * <h2>세션 타임아웃 10초</h2>
  * 기본값은 45초다. 프로세스가 비정상 종료되면 그 소비자는 세션이 끝날 때까지 그룹에 남고,
@@ -60,31 +74,12 @@ public class MasterEventConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(MasterEventConsumer.class);
 
-    static final String GROUP = "madp-scm";
-    static final String PRODUCTION_GROUP = "madp-production";
-    static final String DEMAND_GROUP = "madp-demand";
-
-    private final ReadModelProjector projector;
-    private final ProductionReadModelProjector productionProjector;
-    private final DemandReadModelProjector demandProjector;
-    private final ObjectMapper objectMapper;
-
-    public MasterEventConsumer(ReadModelProjector projector,
-                               ProductionReadModelProjector productionProjector,
-                               DemandReadModelProjector demandProjector,
-                               ObjectMapper objectMapper) {
-        this.projector = projector;
-        this.productionProjector = productionProjector;
-        this.demandProjector = demandProjector;
-        this.objectMapper = objectMapper;
-    }
-
     @Bean
     public ConsumerFactory<String, String> masterEventConsumerFactory(
             @Value("${madp.kafka.bootstrap-servers}") String bootstrapServers) {
         return new DefaultKafkaConsumerFactory<>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
-                ConsumerConfig.GROUP_ID_CONFIG, GROUP,
+                ConsumerConfig.GROUP_ID_CONFIG, SCM,
                 ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
                 ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
@@ -93,51 +88,105 @@ public class MasterEventConsumer {
                 ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, 3_000));
     }
 
+    /** DLT 발행용. 릴레이와 같은 이유로 {@code acks=all} · 멱등이다 — DLT에서 잃으면 끝이다. */
     @Bean
-    public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
+    public KafkaTemplate<String, String> deadLetterKafkaTemplate(
+            @Value("${madp.kafka.bootstrap-servers}") String bootstrapServers) {
+        return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+                ProducerConfig.ACKS_CONFIG, "all",
+                ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true,
+                ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 30_000,
+                ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 10_000)));
+    }
+
+    @Bean
+    public KafkaAdmin deadLetterKafkaAdmin(
+            @Value("${madp.kafka.bootstrap-servers}") String bootstrapServers) {
+        return new KafkaAdmin(Map.of("bootstrap.servers", bootstrapServers));
+    }
+
+    /**
+     * 브로커의 토픽 자동 생성이 꺼져 있어 미리 만든다.
+     *
+     * <p>파티션 하나 — 실패는 드물고, 하나면 DLT 안의 순서가 곧 실패한 순서다.
+     * 보존 기간은 무기한이 기본이다. 브로커 기본(7일)이면 연휴 동안 쌓인 실패가 사람이 보기
+     * 전에 조용히 사라진다.
+     */
+    @Bean
+    public KafkaAdmin.NewTopics deadLetterTopics(
+            @Value("${madp.kafka.replication-factor:1}") short replicationFactor,
+            @Value("${madp.kafka.dlt.retention-ms:-1}") long retentionMs) {
+        return new KafkaAdmin.NewTopics(MasterConsumerGroups.IDS.stream()
+                .map(group -> new NewTopic(DeadLetters.topicOf(group), 1, replicationFactor)
+                        .configs(Map.of(TopicConfig.RETENTION_MS_CONFIG, Long.toString(retentionMs))))
+                .toArray(NewTopic[]::new));
+    }
+
+    @Bean
+    public DeadLetterReplayer deadLetterReplayer(
             ConsumerFactory<String, String> masterEventConsumerFactory,
-            @Value("${madp.kafka.consumer-concurrency:3}") int concurrency) {
+            MasterConsumerGroups groups,
+            @Value("${madp.kafka.dlt.read-timeout-ms:10000}") long readTimeoutMs) {
+        return new DeadLetterReplayer(
+                groupId -> masterEventConsumerFactory.createConsumer(groupId, "dlt-replay"),
+                groups, Duration.ofMillis(readTimeoutMs));
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> scmListenerFactory(
+            ConsumerFactory<String, String> masterEventConsumerFactory,
+            KafkaTemplate<String, String> deadLetterKafkaTemplate,
+            @Value("${madp.kafka.consumer-concurrency:3}") int concurrency,
+            @Value("${madp.kafka.retry-interval-ms:1000}") long retryIntervalMs) {
+        return listenerFactory(SCM, masterEventConsumerFactory, deadLetterKafkaTemplate,
+                concurrency, retryIntervalMs);
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> productionListenerFactory(
+            ConsumerFactory<String, String> masterEventConsumerFactory,
+            KafkaTemplate<String, String> deadLetterKafkaTemplate,
+            @Value("${madp.kafka.consumer-concurrency:3}") int concurrency,
+            @Value("${madp.kafka.retry-interval-ms:1000}") long retryIntervalMs) {
+        return listenerFactory(PRODUCTION, masterEventConsumerFactory, deadLetterKafkaTemplate,
+                concurrency, retryIntervalMs);
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> demandListenerFactory(
+            ConsumerFactory<String, String> masterEventConsumerFactory,
+            KafkaTemplate<String, String> deadLetterKafkaTemplate,
+            @Value("${madp.kafka.consumer-concurrency:3}") int concurrency,
+            @Value("${madp.kafka.retry-interval-ms:1000}") long retryIntervalMs) {
+        return listenerFactory(DEMAND, masterEventConsumerFactory, deadLetterKafkaTemplate,
+                concurrency, retryIntervalMs);
+    }
+
+    /**
+     * 그룹마다 팩토리를 따로 두는 것은 DLT 목적지 때문이다. 발행기가 받는 것은 레코드와
+     * 예외뿐이라 어느 그룹에서 실패했는지 알 수 없다.
+     */
+    private static ConcurrentKafkaListenerContainerFactory<String, String> listenerFactory(
+            String group, ConsumerFactory<String, String> consumerFactory,
+            KafkaTemplate<String, String> deadLetterTemplate, int concurrency, long retryIntervalMs) {
+        // 파티션 -1: 브로커가 키로 고른다. 원래 토픽과 파티션 수가 달라도 된다
+        DeadLetterPublishingRecoverer publisher = new DeadLetterPublishingRecoverer(deadLetterTemplate,
+                (record, e) -> new TopicPartition(DeadLetters.topicOf(group), -1));
+        ConsumerAwareRecordRecoverer recoverer = (record, consumer, e) -> {
+            log.error("master event sent to {}: topic={}, partition={}, offset={}, key={}",
+                    DeadLetters.topicOf(group), record.topic(), record.partition(),
+                    record.offset(), record.key(), e);
+            publisher.accept(record, consumer, e);
+        };
+
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
-        factory.setConsumerFactory(masterEventConsumerFactory);
+        factory.setConsumerFactory(consumerFactory);
         factory.setConcurrency(concurrency);
-        factory.setCommonErrorHandler(new DefaultErrorHandler(
-                (record, e) -> log.error("master event dropped after retries: topic={}, key={}",
-                        record.topic(), record.key(), e),
-                new FixedBackOff(1_000L, 3)));
+        factory.setCommonErrorHandler(DeadLetters.errorHandler(recoverer, retryIntervalMs));
         return factory;
-    }
-
-    @KafkaListener(topics = {
-            "master.item.snapshot",
-            "master.bom.snapshot",
-            "master.calendar.snapshot",
-            "master.bom.changed"})
-    public void on(ConsumerRecord<String, String> record) {
-        EventEnvelope envelope = objectMapper.readValue(record.value(), EventEnvelope.class);
-        Outcome outcome = projector.project(envelope);
-        log.debug("scm {} {} partition={} offset={} -> {}", record.topic(), record.key(),
-                record.partition(), record.offset(), outcome);
-    }
-
-    /** production Read-Model. BOM은 production이 읽지 않아 구독하지 않는다. */
-    @KafkaListener(groupId = PRODUCTION_GROUP, topics = {
-            "master.item.snapshot",
-            "master.calendar.snapshot",
-            "master.line.snapshot"})
-    public void onForProduction(ConsumerRecord<String, String> record) {
-        EventEnvelope envelope = objectMapper.readValue(record.value(), EventEnvelope.class);
-        Outcome outcome = productionProjector.project(envelope);
-        log.debug("production {} {} partition={} offset={} -> {}", record.topic(), record.key(),
-                record.partition(), record.offset(), outcome);
-    }
-
-    /** demand Read-Model. demand가 묻는 것은 품목 존재 하나뿐이다. */
-    @KafkaListener(groupId = DEMAND_GROUP, topics = "master.item.snapshot")
-    public void onForDemand(ConsumerRecord<String, String> record) {
-        EventEnvelope envelope = objectMapper.readValue(record.value(), EventEnvelope.class);
-        Outcome outcome = demandProjector.project(envelope);
-        log.debug("demand {} {} partition={} offset={} -> {}", record.topic(), record.key(),
-                record.partition(), record.offset(), outcome);
     }
 }
