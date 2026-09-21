@@ -23,9 +23,13 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * <p>모놀리식({@code MadpApplication})은 이 패키지를 스캔하지 않는다
  * ({@code RemoteMasterExcludeFilter}).
  *
+ * <h2>자기 DB</h2>
+ * {@code madp_master}에 {@code db/master} 이력을 돌린다(프로파일 {@code master-service}).
+ * 모놀리식 DB의 master_db는 쓰지 않는다. 모놀리식에서 옮겨 오는 절차는
+ * {@code scripts/split-master-db.sh}.
+ *
  * <h2>소유하지 않는 것</h2>
  * <ul>
- *   <li>스키마 — Flyway는 아직 모놀리식이 돌린다. 서비스별 마이그레이션 분리는 DB를 나눌 때</li>
  *   <li>배치 — MRP 배치는 scm 것이다</li>
  * </ul>
  */

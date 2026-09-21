@@ -41,9 +41,17 @@ docker run -d --name madp-kafka --network madp-kafka-net -p 59092:59092 \
   -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false \
   wurstmeister/kafka
 
-# master-service — 토픽 4개를 만들고 릴레이를 돌린다
+# master 전용 DB — 스키마는 master-service가 뜰 때 Flyway(db/master)가 만든다
+psql -c "CREATE DATABASE madp_master"
+
+# master-service — 토픽을 만들고 릴레이를 돌린다
+MADP_MASTER_DB_URL=jdbc:postgresql://localhost:5432/madp_master \
 java -cp <클래스패스> com.madp.masterservice.MasterServiceApplication \
   --madp.kafka.bootstrap-servers=localhost:59092
+
+# 모놀리식 DB에 이미 master 데이터가 있으면 한 번 옮긴다
+# (master-service를 한 번 띄워 스키마를 만든 뒤, 둘 다 멈추고)
+SOURCE_DB=madp TARGET_DB=madp_master scripts/split-master-db.sh
 
 # 모놀리식 — master 없이
 java -cp <클래스패스> com.madp.MadpApplication \
@@ -103,6 +111,7 @@ curl localhost:8080/api/v1/scm/read-model/reconcile     # inSync: true
 - DLT가 없다. 세 번 재시도 후 넘긴 레코드는 `/reconcile`이 잡고 `/resync`가 메운다.
   → **DLT를 붙였다. 아래 "후속 3" 참고**
 - 스키마는 아직 한 DB, Flyway도 모놀리식이 돌린다. DB를 나눌 때 엔티티 스캔도 나눈다.
+  → **master DB를 나눴다. 아래 "후속 4" 참고**
 
 ## 후속 — production Read-Model (2026-09-18)
 
@@ -280,6 +289,56 @@ master-service가 그것을 `@TransactionalEventListener(AFTER_COMMIT)`로 받�
   master 인스턴스가 여럿이어도 각자 자기 커밋은 깨우지만, 릴레이가 인스턴스마다 돌면 위의 순서
   문제가 인스턴스 사이에서 다시 생긴다. 그때는 릴레이를 하나로 모으거나(리더 선출) CDC로 간다
 - **이벤트량이 폴링 쿼리를 부담스럽게 할 만큼 늘 때.** 지금은 초당 수 건이다
+
+## 후속 4 — master DB 분리 (2026-09-21)
+
+master-service가 모놀리식 DB의 `master_db`를 같이 쓰고 있었다. 나뉜 것은 배포 단위뿐이어서,
+스키마를 바꾸면 두 프로세스가 서로를 깨뜨릴 수 있었고 Flyway도 모놀리식이 돌렸다.
+
+| | 전 | 후 |
+|---|---|---|
+| master-service의 DB | 모놀리식과 같은 DB | **`madp_master`** (`MADP_MASTER_DB_URL`) |
+| master_db 마이그레이션 | 모놀리식 이력(`db/migration`)에 다른 스키마와 섞여 있다 | **`db/master`** 이력. 이력 테이블은 `master_db.flyway_schema_history` |
+| remote 모드 모놀리식의 master 엔티티·저장소 | 스캔에 남아 같은 DB의 master_db로 검증했다 | **스캔에서 빠진다.** 이쪽 DB에 master_db가 없어도 뜬다 |
+
+### 이력을 고치지 않고 나눈다
+
+모놀리식 이력 V1은 네 스키마를 한 파일에 만든다. master 몫만 떼려고 이 파일을 고치면 이미
+적용된 DB의 체크섬이 깨진다. 그래서 그대로 두고, 그 결과 중 master 몫(V1 테이블 · V3 인덱스 ·
+V7 outbox)을 `db/master/V1__master_baseline.sql`로 모았다.
+
+| 어디서 | `db/master`를 어떻게 돌리나 |
+|---|---|
+| master-service, 빈 `madp_master` | V1부터 모두 적용 |
+| 모놀리식 (master가 같은 프로세스) | 모놀리식 이력 뒤에 이어서 돌린다. master_db가 이미 있으니 **V1은 baseline으로 건너뛰고** V2부터 적용 (`MasterSchemaMigrations`) |
+| 모놀리식, `madp.master.remote=true` | 돌리지 않는다. master_db의 주인은 master-service다 |
+
+두 경로는 같은 스키마에 도착해야 한다. 빈 DB 두 개에 각각 돌린 뒤 `master_db`의 컬럼·제약·인덱스
+141줄이 같은지 확인했고, 그 비교를 `MasterSchemaMigrationTest`로 남겼다. 앞으로 master_db 변경을
+모놀리식 이력에 넣으면 master-service DB에는 들어가지 않는다. 그래서 `MasterMigrationBoundaryTest`가
+V12 뒤의 모놀리식 마이그레이션에서 `master_db`를 찾으면 실패시킨다.
+
+### 옮기기 — `scripts/split-master-db.sh`
+
+스키마는 Flyway가 만들고, 스크립트는 데이터만 옮긴다(`pg_dump --data-only`). 대상 테이블이 비어
+있지 않으면 거부한다. 옮긴 뒤에는 테이블마다 행 수 · 행 전체 md5 · identity 시퀀스 값을 원본과 대조한다.
+
+데모 DB로 해 본 결과:
+
+| 단계 | 결과 |
+|---|---|
+| `madp_demo_master` 생성 → master-service 기동 | Flyway가 `db/master` V1 적용, 빈 테이블 |
+| 스크립트 | 9개 테이블(outbox 239행 포함) 행 수·체크섬 모두 같음, identity 이어짐. 다시 돌리면 거부 |
+| **모놀리식 DB의 `master_db` 이름을 바꿔 숨기고** remote 모드로 기동 | 정상 기동. 모놀리식은 master_db를 전혀 보지 않는다 |
+| 대조 · 왕복 | 세 Read-Model 모두 `inSync`. master에서 품목을 고치면 세 Read-Model에 같은 버전으로 도착 |
+
+### 남은 것
+
+- **모놀리식 DB의 `master_db`는 빈 껍데기로 남는다.** 모놀리식 이력 V1이 만들기 때문에 없앨 수 없다.
+  remote 모드는 읽지 않지만, 분리 뒤에 그 DB로 master를 같은 프로세스에 두고 띄우면 옮기기 전
+  데이터를 본다. 되돌릴 때를 위해 스크립트는 지우지 않는다
+- demand · production · scm은 여전히 한 DB · 한 이력이다. 같은 프로세스에 있는 동안은 나눌 이유가
+  약하다. 떼어 낼 때 같은 방법(자기 이력 + baseline)을 쓴다
 
 ## 하지 않은 것
 

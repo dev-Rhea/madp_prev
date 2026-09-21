@@ -6,10 +6,19 @@ spring:
   application:
     name: master-service
 
-  # 스키마는 아직 모놀리식이 만든다. 두 프로세스가 같은 이력 테이블에 마이그레이션을
-  # 걸면 먼저 뜬 쪽이 전부 적용하고 나중 쪽은 검증만 한다 — 그 순서에 기대지 않는다
+  # master는 자기 DB를 갖는다. 모놀리식 DB의 master_db를 함께 쓰지 않는다 —
+  # 같은 테이블을 두 프로세스가 쓰면 "분리"는 배포 단위뿐이고, 스키마를 바꿀 때 서로를 깨뜨린다
+  datasource:
+    url: ${MADP_MASTER_DB_URL:jdbc:postgresql://localhost:5432/madp_master?reWriteBatchedInserts=true}
+
+  # 자기 이력(db/master)을 자기 스키마에 둔다. 모놀리식 이력(db/migration)은 네 스키마를 한
+  # 파일에 섞어 만들어 master만 떼어 돌릴 수 없다 — db/master/V1이 그중 master 몫이다
   flyway:
-    enabled: false
+    enabled: true
+    locations: classpath:db/master
+    default-schema: master_db
+    schemas: master_db
+    baseline-on-migrate: false
 
 server:
   port: ${MADP_MASTER_PORT:8081}

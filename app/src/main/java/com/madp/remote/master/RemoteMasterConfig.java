@@ -1,5 +1,6 @@
 package com.madp.remote.master;
 
+import com.madp.RemoteMasterExcludeFilter;
 import com.madp.common.api.CalendarQueryPort;
 import com.madp.common.api.ItemQueryPort;
 import com.madp.common.api.LineQueryPort;
@@ -11,6 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.orm.jpa.persistenceunit.ManagedClassNameFilter;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
@@ -66,6 +68,17 @@ public class RemoteMasterConfig {
     @Bean
     public CalendarQueryPort remoteCalendarQueryPort(RestClient masterRestClient) {
         return new RemoteMasterAdapters.Calendars(masterRestClient);
+    }
+
+    /**
+     * master 엔티티를 이 프로세스의 JPA에서 뺀다. master_db의 주인은 master-service이고
+     * 이쪽 DB의 master_db는 읽지 않는 빈 껍데기다. 엔티티가 남아 있으면 스키마 검증이 그
+     * 껍데기에 기대고, 누군가 저장소를 주입받으면 조용히 빈 테이블을 읽는다.
+     * 저장소 인터페이스는 {@code MadpApplication}의 스캔 필터가 뺀다.
+     */
+    @Bean
+    public ManagedClassNameFilter remoteMasterEntityFilter() {
+        return className -> !className.startsWith(RemoteMasterExcludeFilter.MASTER_PACKAGE);
     }
 
     @Bean

@@ -8,6 +8,7 @@ import org.springframework.boot.context.TypeExcludeFilter;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 /**
  * 진입점.
@@ -33,6 +34,8 @@ import org.springframework.context.annotation.FilterType;
         @ComponentScan.Filter(type = FilterType.CUSTOM, classes = TypeExcludeFilter.class),
         @ComponentScan.Filter(type = FilterType.CUSTOM, classes = AutoConfigurationExcludeFilter.class),
         @ComponentScan.Filter(type = FilterType.CUSTOM, classes = RemoteMasterExcludeFilter.class)})
+@EnableJpaRepositories(basePackages = "com.madp", excludeFilters =
+        @ComponentScan.Filter(type = FilterType.CUSTOM, classes = RemoteMasterExcludeFilter.class))
 @ConfigurationPropertiesScan
 public class MadpApplication {
 

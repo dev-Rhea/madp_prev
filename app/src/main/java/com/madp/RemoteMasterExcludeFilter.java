@@ -20,13 +20,17 @@ import org.springframework.core.type.filter.TypeFilter;
  * <p>스캔 필터는 빈 정의 이전에 만들어지므로 {@code @ConditionalOnProperty}를 쓸 수 없다.
  * {@link EnvironmentAware}로 설정을 직접 읽는다 — 컴포넌트 스캔이 필터를 만들 때 넣어 준다.
  *
- * <p><b>JPA 엔티티와 Spring Data 저장소 인터페이스는 남는다.</b> 테이블이 같은 DB에 있어
- * 검증은 통과하고, 그것을 쓰는 어댑터·서비스가 전부 빠져 호출되지 않는다. DB를 나눌 때
- * 엔티티 스캔 범위도 나눈다.
+ * <p>Spring Data 저장소 스캔에도 같은 필터를 건다({@code MadpApplication}). 엔티티는
+ * {@code RemoteMasterConfig}의 {@code ManagedClassNameFilter}가 뺀다. master가 자기 DB를
+ * 가진 뒤로 이쪽 DB의 master_db는 읽지 않는 빈 껍데기라, 엔티티나 저장소가 남아 있으면
+ * 조용히 빈 테이블에 붙는다.
  */
 public class RemoteMasterExcludeFilter implements TypeFilter, EnvironmentAware {
 
     static final String REMOTE_PROPERTY = "madp.master.remote";
+
+    /** master 모듈의 패키지. master가 원격이면 이 아래는 이 프로세스에 없다. */
+    public static final String MASTER_PACKAGE = "com.madp.domain.master.";
 
     private boolean masterRemote;
 
@@ -41,6 +45,6 @@ public class RemoteMasterExcludeFilter implements TypeFilter, EnvironmentAware {
         if (className.startsWith("com.madp.masterservice.")) {
             return true;
         }
-        return masterRemote && className.startsWith("com.madp.domain.master.");
+        return masterRemote && className.startsWith(MASTER_PACKAGE);
     }
 }

@@ -52,14 +52,14 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 
 | | |
 |---|---|
-| **테스트** | 607개 통과 · 0 실패 (+ 통합 테스트 7클래스 66개, Docker 필요) |
+| **테스트** | 612개 통과 · 0 실패 (+ 통합 테스트 8클래스 68개, Docker 필요) |
 | **소스** | main 274 파일 / 테스트 41 클래스 |
 | **엔드포인트** | 14개 컨트롤러 (`/api/v1/**`) |
 | **ADR** | 22건 |
 
 > **소스 코드만 있는 저장소다.** Gradle 빌드 파일과 인프라 설정은 별도 환경에 있다.
 > 검증은 Gradle 캐시의 jar로 `javac` + JUnit Platform을 직접 돌려서 했다 —
-> **DB·Spring 컨테이너 없이 607개가 도는 것 자체가 설계 제약의 결과다.**
+> **DB·Spring 컨테이너 없이 612개가 도는 것 자체가 설계 제약의 결과다.**
 
 **실제로 실행해 본 것과 아직 못 해 본 것** — 정직하게 적는다.
 
@@ -67,10 +67,10 @@ ArchUnit이 기계적으로 강제한다 — 9월 MSA 분리 시 구현체만 �
 |---|---|
 | N+1 쿼리 수 | **측정됨** — `pg_stat_statements`로 셈. 1만 품목 조립 조회 19,988 → 2, MRP 154.6초 → 12.3초. 재면서 LLC 재계산 N+1(10만 품목 SELECT 99,888 → 5)을 찾아 수정 |
 | 성능 수치 (Before/After) | **배치·인덱스 측정됨** — 품목 10만 MRP 111.7초, `reWriteBatchedInserts` 1.66배 ([perf-report](docs/perf-report.md)). 캐시 Warm 95.2% |
-| Flyway V1~V12 | **실행됨** — 앱 기동 시 Flyway 자동 설정으로 검증·적용, `SchemaMigrationTest` 31/31 (Testcontainers) |
+| Flyway V1~V12 + master 이력 | **실행됨** — 앱 기동 시 Flyway 자동 설정으로 검증·적용, `SchemaMigrationTest` 31/31 (Testcontainers). master_db 변경은 `db/master`로만 들어가고, 그 이력이 빈 DB에서 만든 스키마와 모놀리식 이력이 만든 master_db가 같은지 `MasterSchemaMigrationTest`가 본다 |
 | 소비자 멱등성 (MSA ②) | **실행됨** — 중복·순서 역전·반영 실패 롤백·동시 전달을 실제 PostgreSQL에서 확인 (`EventConsumerGuardIntegrationTest` 4/4) |
 | scm Read-Model (MSA ③) | **실행됨** — 품목·BOM·캘린더·확정 생산계획을 스냅샷 이벤트로만 채우고 `madp.scm.read-model.enabled`로 전환하면 MRP가 다른 모듈 테이블을 읽지 않는다. 품목 1만·10만 DB에서 원천으로 돌린 MRP와 결과 행·Pegging·예외가 전부 일치(160,037 / 1,564,835행, 차이 0). `/reconcile`이 체크섬으로 drift를 잡는다 |
-| master 서비스 분리 (MSA ④) | **실행됨** — master를 별도 프로세스로 띄우고 Kafka(아웃박스 릴레이)·HTTP로 연결. 데모 전 구간이 분리 전과 같은 숫자. master가 꺼져도 MRP·계획 등록·생산순서·수요계획 등록이 모두 정상 — scm·production·demand가 각자 Read-Model을 읽는다. 반영에 실패한 이벤트는 소비자 그룹별 DLT에 남고 master 없이 다시 반영한다. 비용·효과는 [msa-master-split](docs/msa-master-split.md) |
+| master 서비스 분리 (MSA ④) | **실행됨** — master를 별도 프로세스·별도 DB(`madp_master`, 자기 Flyway 이력)로 띄우고 Kafka(아웃박스 릴레이)·HTTP로 연결. 데모 전 구간이 분리 전과 같은 숫자. master가 꺼져도 MRP·계획 등록·생산순서·수요계획 등록이 모두 정상 — scm·production·demand가 각자 Read-Model을 읽는다. 반영에 실패한 이벤트는 소비자 그룹별 DLT에 남고 master 없이 다시 반영한다. 비용·효과는 [msa-master-split](docs/msa-master-split.md) |
 | 위험도 SQL ↔ Java 대조 | **실행됨** — 처음 돌린 날 8/8 실패(Querydsl `CASE` 파라미터)를 잡았고 수정 후 8/8 |
 | 시퀀스 할당 규칙 | **실행됨** — `SequenceAllocationTest` 11/11 |
 | Spring Batch Job 실행 | **실행됨** — 품목 10만 MRP Job 완료, 메타 테이블 기록·실패 회차 종료 처리 확인 |
