@@ -142,20 +142,22 @@ Read-Model과 처리 기록을 비우고 다시 채운다. 비운 뒤 다시 찰
 
 ## 후속 2 — demand Read-Model (2026-09-21)
 
-master가 꺼졌을 때 마지막으로 남아 있던 503이다. demand가 master에 묻는 것은 "이 품목이 있는가"
-하나뿐이라 과 만 추가했다(V12). 소비자 그룹은 로
-또 따로 둔다.
+master가 꺼졌을 때 마지막으로 남아 있던 503이다. demand가 master에 묻는 것은 "이 품목이
+있는가" 하나뿐이라 `demand_db.rm_item`과 `processed_event`만 추가했다(V12). 소비자 그룹은
+`madp-demand`로 또 따로 둔다.
 
-- master를 끈 채 수요계획 등록 **201**, 없는 품목은 여전히 **ERR_SC_001(404)** — 검증이 Read-Model에서 그대로 동작한다
--  추가
-- 컬럼을 품목 전체로 둔 이유는 대조다. master·scm·production과 체크섬 식이 같아야 네 곳을 비교할 수 있다.
-  지금 읽는 것은 와 뿐이다
+- master를 끈 채 수요계획 등록 **201**. 없는 품목은 여전히 **ERR_SC_001(404)** —
+  검증이 Read-Model에서 그대로 동작한다
+- `/api/v1/demand/read-model/{resync,reconcile,status}` 추가
+- 컬럼을 품목 전체로 둔 이유는 대조다. master·scm·production과 체크섬 식이 같아야 네 곳을
+  비교할 수 있다. 지금 읽는 것은 `item_id`와 `is_deleted`뿐이다
 
-**이제 master를 꺼도 모놀리식의 쓰기 경로가 멈추지 않는다.** 남은 의존은 운영 API 두 개
-(는 master의 재발행이, 은 master의 요약이 필요하다)뿐이다.
+**이제 master를 꺼도 모놀리식의 쓰기 경로가 멈추지 않는다.** 남은 의존은 운영 API 둘뿐이다 —
+`/resync`는 master의 재발행이, `/reconcile`은 master의 요약이 필요하다.
 
-리허설에서 demand 대조가 품목 10 대 9로 어긋났다 — 위 "재구축"과 같은 원인(SQL로 지운 품목이
-토픽 이력에 남아 있다)이고, 로 셋 다 일치시켰다.
+리허설에서 demand 대조가 품목 10 대 9로 어긋났다. 위 "재구축"과 같은 원인(SQL로 지운 품목이
+토픽 이력에 남아 있고, demand의 새 소비자 그룹이 그것을 처음부터 다시 읽었다)이고,
+`?rebuild=true`로 셋 다 일치시켰다.
 
 ## 하지 않은 것
 
