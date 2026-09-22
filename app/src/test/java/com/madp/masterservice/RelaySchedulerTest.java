@@ -91,7 +91,7 @@ class RelaySchedulerTest {
         poll.join(2_000);
         Thread.sleep(200);
 
-        assertThat(maxRunning.get()).as("두 회차가 겹치면 SKIP LOCKED가 순서를 뒤집는다").isEqualTo(1);
+        assertThat(maxRunning.get()).as("겹치면 깨우기가 DB 잠금에 막혀 헛돈다").isEqualTo(1);
         assertThat(drains.get()).as("첫 회차 + 폴링 + 합쳐진 깨우기 하나").isEqualTo(3);
     }
 }
